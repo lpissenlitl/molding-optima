@@ -21,9 +21,6 @@
 ⇒ **算法族（``IP`` / ``IL``）不出 service 层**；算法侧要的族表由算法层自己
 从业务键表翻译（``fuzzy.device_limits.to_family_limits``）。
 
-**把上限来源的声明权留在 service 层**：算法层只做字段映射与限值表处理，不持有
-「哪个参数配哪个上限」的知识。
-
 **零算法层依赖**（不 import ``process.algorithms.*``）。
 """
 import logging
