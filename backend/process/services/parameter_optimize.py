@@ -38,15 +38,15 @@ from process.models import (
     TuningRecord,
 )
 from process.exceptions import ERROR_PROCESS_UNFIT_PARAM  # 导入「参数不符合机台设定要求」的异常码
-from .optimize_chain.decide_adjustment import (  # 导入第2层的入口：原料 + 算法建议 ⇒ 调整方案
+from .optimize_chain.decide_adjustment import (  # 导入第2层的入口：把算法建议收敛成调整方案
     build_adjustment_scheme,
 )
-from .optimize_chain.integrate_params import (  # 导入第3层的参数整合
-    IntegratedParams,
-    apply_scheme,
+from .optimize_chain.consistent_params import (  # 导入第3层的入口：把调整方案应用成自洽的参数集
+    ConsistentParams,
+    build_adjusted_params,
 )
 from .optimize_chain.check_params import (
-    validate,  # 导入第4层的参数校验
+    judge_param_validity,  # 导入第4层的参数合理性判定
     resolve_range_limits,  # 差值越限的参照系（机台实测注射行程）
 )
 from process.algorithms.base import AlgorithmRegistry
@@ -84,6 +84,9 @@ from .shared.param_limits import (  # 参数限值专区（准备 + 校验，两
 from .shared.param_naming import (  # 导入 ORM 工艺字段判据与中文标签
     is_process_field,
     param_label,
+)
+from .shared.param_precision import (  # 导入参数精度口径（各落库路径共用同一份档位）
+    quantize_params,  # 把数值字段规整成机台设定档位的小数位
 )
 
 _logger = logging.getLogger(__name__)
@@ -553,52 +556,24 @@ def _compose_algorithm_context(
 
 
 # --- 应用推荐 + 构造 suggestion ---
-def _quantize_numeric_fields(
-    params: Dict[str, Any],
-    ndigits: int = 2,
-) -> Dict[str, Any]:
-    """量化工艺参数里的数值字段（最多 2 位小数）。
-
-    Args:
-        params: 业务字段名 → 值的参数字典。
-        ndigits: 保留的小数位数，默认 2。
-
-    Returns:
-        Dict[str, Any]: 数值字段被量化后的新字典；非数值字段（str / datetime /
-            None / bool）原样保留。
-
-    【注意】量化口径与建议文案的 _format_value 一致 ⇒ 建议文案里的数字与
-        参数表里的数字长得一样。
-    """
-    out: Dict[str, Any] = {}
-    for key, value in params.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            out[key] = value
-            continue
-        quantized = round(value, ndigits)
-        # 归一 -0.0 为 0.0，否则会渲染成 "-0"
-        out[key] = 0.0 if quantized == 0 else quantized
-    return out
-
-
-def _zero_landing_detail(integrated: IntegratedParams) -> str:
+def _zero_landing_detail(adjusted_params: ConsistentParams) -> str:
     """零落地的原因说明（让位回退 / 硬约束未处理）。
 
     给工艺员看的**人话**：告诉用户「为什么这一轮调不下去」，
     而不是抛一个无参的「操作失败」。
 
     Args:
-        integrated: 第3层参数整合的产出。
+        adjusted_params: 第3层应用调整方案的产出。
 
     Returns:
         str: 原因说明文案；既无让位也无硬约束时给默认说明。
     """
     parts: List[str] = []
-    if integrated.superseded_fields:
+    if adjusted_params.superseded_fields:
         parts.append('让位回退：%s' % '、'.join(
-            '%s→%s' % item for item in integrated.superseded_fields))
-    if integrated.unresolved:
-        parts.append('硬约束未处理：%s' % '；'.join(integrated.unresolved))
+            '%s→%s' % item for item in adjusted_params.superseded_fields))
+    if adjusted_params.unresolved:
+        parts.append('硬约束未处理：%s' % '；'.join(adjusted_params.unresolved))
     return '；'.join(parts) or '保留项未产生实际变化'
 
 
@@ -814,8 +789,9 @@ def _build_suggestion_payload(
     （**展示层过滤** —— 与候选准入的「是不是工艺量」同口径）。
 
     ``applied_values``：**已采用项的实际落地值**（字段名 → 值）。
-    当轮响应传 ``integrated.values``（整合后的最终参数集，**未量化**）；
-    历史轮次回显**不传**（落地值在「按建议调整后的那一轮」上 ⇒ 被建议轮没有它）。
+    当轮响应传**量化后的最终参数集**（与落库值同源 ⇒ 工艺员看到的「实际落地」
+    就是参数表里的那个值）；历史轮次回显**不传**（落地值在「按建议调整后的那一轮」上
+    ⇒ 被建议轮没有它）。
     【注意】**只给已采用项**：未采用项的「落地值」就是原值，没有意义。
     """
     source_type = _resolve_primary_source(algorithm_sources) or "none"
@@ -1355,10 +1331,10 @@ def _infer_kernel(
         interface_tag=interface_tag,
     )
 
-    # ---------- 第1层：调算法，出一堆平级建议 ----------
-    # 组装算法入参，把三维上下文和基线装成算法能吃的入参
-    # 【注意】**无条件调**，不预判该不该调 —— 「本轮适不适合发言」由引擎自己的
-    #    `is_available(context)` 判，无缺陷时缺陷驱动引擎自己沉默
+    # ---------- 第1层：产出平级建议 ----------
+    # 组装算法入参，把三维上下文与基线参数装成引擎接口需要的结构
+    # 【注意】**无条件调用**，不在本层预判该不该调 —— 该不该由引擎自己的
+    #    `is_available(context)` 判定，无缺陷时缺陷驱动引擎不产出推荐
     algorithm_context = _compose_algorithm_context(
         machine_info=machine_info,
         polymer_info=polymer_info,
@@ -1371,9 +1347,9 @@ def _infer_kernel(
     raw_recommendations = algorithm_result.get("recommendations", []) or []
     algorithm_sources = algorithm_result.get("algorithm_sources", {}) or {}
 
-    # 引擎零产出 ⇒ **不立即拒**，交给第2层的调机策略裁决
-    # 【注意】**零产出 ≠ 合格态** —— 零产出只是「缺陷驱动引擎没有可用输入」的现象，
-    #    无缺陷 / 规则库无匹配 / 引擎不适用都可能；合格与否只看 `feedback.tuning_result`
+    # 标记引擎零产出，不在此拒绝，改由第2层调机策略裁决
+    # 【注意】**零产出 ≠ 合格态** —— 零产出只说明缺陷驱动引擎没有可用输入
+    #    （无缺陷 / 规则库无匹配 / 引擎不适用），合格与否只看 `feedback.tuning_result`
     engine_silent = not raw_recommendations
     if engine_silent:
         _logger.warning(
@@ -1381,19 +1357,19 @@ def _infer_kernel(
             interface_tag, algorithm_sources,
         )
 
-    # 补上中文标签与业务文案
+    # 补中文参数标签与业务文案，落库与展示共用这一份
     algorithm_recommendations = _annotate_recommendations(raw_recommendations)
 
-    # ---------- 第2层：结合调机策略，确定明确的调整方案 ----------
-    # 把原料交给决策层：挑料、派生、匹配、裁决都在它内部完成
+    # ---------- 第2层：裁决调整方案 ----------
+    # 裁决调整方案，按调机场景把平级建议收敛成可落地的一份，定下调哪几个、谁让位、谁暂缓
     scheme = build_adjustment_scheme(
         algorithm_recommendations,
         feedback=feedback,
         mold_info=mold_info,
         last_advised_params=last_advised_params,
     )
-    # 引擎零产出 **且** 策略也零保留项 ⇒ 没有任何可落地的调整 ⇒ 拒
-    # 【注意】**只在引擎零产出时判** —— 引擎有产出但全被让位 ⇒ 落到第3层的
+    # 判失败，引擎零产出且策略零保留项时没有任何可落地调整
+    # 【注意】**只在引擎零产出时判** —— 引擎有产出但全被让位时落到第3层的
     #    「零落地」守卫，报「本轮调整无法落地」，能看出让位原因
     if engine_silent and not scheme.kept:
         _logger.warning(
@@ -1404,59 +1380,62 @@ def _infer_kernel(
             ERROR_OPERATION_FAILED,
             "推荐算法暂不可用，请稍后重试或联系管理员",
         )
-    # ---------- 第3层：整合参数，写入方向并保证锚点传导自洽 ----------
-    # 应用调整方案，把方案写进参数，并按物理联动把连带量算出来
-    # 【注意】**只递原料** —— 充填量比例口径要哪两个重量是第3层自己的事
-    integrated = apply_scheme(
+    # ---------- 第3层：应用调整方案，写入参数并保证锚点传导自洽 ----------
+    # 把第2层裁决出的方案写进参数，并按物理联动把连带量算出来
+    # 【注意】**不在上层预取重量** —— 充填量比例口径要哪两个重量是第3层自己的事
+    adjusted_params = build_adjusted_params(
         baseline, scheme, previous=baseline,
         feedback=feedback, mold_info=mold_info,
     )
-    if integrated.touched:
-        _logger.info('infer integration: %s', integrated.summary())
+    if adjusted_params.touched:
+        _logger.info('infer adjusted params: %s', adjusted_params.summary())
 
     # 检查落地情况，一个值都没变说明白跑了一轮，中止
-    if integrated.landing_blocked:
-        detail = _zero_landing_detail(integrated)
+    if adjusted_params.landing_blocked:
+        detail = _zero_landing_detail(adjusted_params)
         _logger.warning(
             '[optimize] %s 零落地（保留项=%s，但无任何参数变化）: %s',
-            interface_tag, list(integrated.landing_blocked), detail,
+            interface_tag, list(adjusted_params.landing_blocked), detail,
         )
         raise BizException(
             ERROR_OPERATION_FAILED,
             '本轮调整无法落地（%s）' % detail,
         )
 
-    # ---------- 出口定稿：量化（落库/响应的同一份值，L4 也据此判定） ----------
-    # 量化出口值，统一保留两位小数
-    new_parameter_dict = _quantize_numeric_fields(integrated.values)
+    # ---------- 第4层：参数合理性（规范化 → 判定 → 处置） ----------
+    # 规范化：统一 2 位小数（机台设定支持小数 ⇒ 不分档、不取整）
+    # 【注意】规范化**只规第 3 位及以后的小数**（63.756 → 63.76）⇒ 不改物理量，
+    # 第3层的目标值与最终落库值一致 ⇒ 落库 / 响应 / 校验判据共用这一份值
+    new_parameter_dict = quantize_params(adjusted_params.values)
 
-    # ---------- 第4层：校验参数合理性，只识别不改值 ----------
-    validation = validate(
+    # 判定：参数合理性（第4层模块只识别不改值）
+    check_report = judge_param_validity(
         new_parameter_dict,
         limits=resolve_range_limits(machine_info),
         machine_limits=to_upper_limits(build_limits(machine_info)),
     )
-    if not validation.ok:
-        _logger.info('infer validation: %s', validation.summary())
+    if not check_report.ok:
+        _logger.info('infer check report: %s', check_report.summary())
 
-    # ---------- 出口：读校验结论 + 载荷组装 ----------
-    # 检查参数是否超出机台对它设定的可设定上限，超出即机台设不进去 ⇒ 拒绝本轮
-    if validation.over_limit_violations:
-        message = format_unfit_param_message(validation.over_limit_violations)
+    # 处置：参数超出机台对它设定的可设定上限 ⇒ 机台设不进去 ⇒ 拒绝本轮
+    # 【注意】**判定在第4层模块、处置在编排层**（分层异常管理与守卫归属判据）
+    if check_report.over_limit_violations:
+        message = format_unfit_param_message(check_report.over_limit_violations)
         _logger.warning(
             '[optimize] %s 参数超出机台可设定上限，拒绝处理: %s ｜ %s',
             interface_tag,
-            [item.to_trace() for item in validation.over_limit_violations],
+            [item.to_trace() for item in check_report.over_limit_violations],
             message,
         )
         raise BizException(ERROR_PROCESS_UNFIT_PARAM, message)
 
+    # ---------- 出口：载荷组装与返回 ----------
     # 组装建议分组，按分类归拢后交给前端
     suggestion_payload = _build_suggestion_payload(
         algorithm_recommendations=algorithm_recommendations,
         algorithm_sources=algorithm_sources,
         baseline=baseline,
-        applied_values=integrated.values,
+        applied_values=new_parameter_dict,
     )
     return new_parameter_dict, suggestion_payload, algorithm_recommendations
 

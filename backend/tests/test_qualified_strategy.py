@@ -10,7 +10,7 @@ r"""合格态调机 · **策略层契约**。
 后者成因很多）⇒ 不得拿它们反推合格态。
 
 【注意】**策略层不产建议值** —— 第2层只产「调哪个 + 什么口径」，
-算式在第3层（见 ``services/optimize_chain/integrate_params.apply_scheme``）。
+算式在第3层（见 ``services/optimize_chain/consistent_params.build_adjusted_params``）。
 
 覆盖：
 1. 合格态命中「省能耗」场景；非合格态不命中（合格与缺陷互斥）；
@@ -34,7 +34,7 @@ from process.services.optimize_chain.decide_adjustment import (
     select_strategy,
     sorted_scenario_strategies,
 )
-from process.services.optimize_chain.integrate_params import apply_scheme
+from process.services.optimize_chain.consistent_params import build_adjusted_params
 
 
 # 基线：一段注射压力 80（合格态省能耗的调机对象）
@@ -59,7 +59,7 @@ def _apply(baseline, recommendations, **kwargs):
     """第2层定方案 → 第3层整合（与 service 层同一条链）。"""
     candidates = collect_candidates(recommendations)
     scheme = resolve_scheme(candidates.names, candidates.targets, **kwargs)
-    return scheme, apply_scheme(baseline, scheme)
+    return scheme, build_adjusted_params(baseline, scheme)
 
 
 def _qualified_scheme(baseline=BASE):

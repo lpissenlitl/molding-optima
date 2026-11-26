@@ -44,7 +44,7 @@ VP 切换位置）与压力 / 速度参数**同构** —— 都是「设定工�
 识别层只透传事实，不拒绝、不截断。
 
 字段名：**代码侧**业务字段名（与 ``ProcessParameterSchema`` 对齐）；
-与算法/工艺侧命名的对照见 :mod:`process.services.optimize_chain.integrate_params` 的模块 docstring。
+与算法/工艺侧命名的对照见 :mod:`process.services.optimize_chain.consistent_params` 的模块 docstring。
 """
 
 from dataclasses import dataclass
@@ -332,7 +332,7 @@ class AnchorViolation:
     """锚点关系不成立的越界事实。
 
     Attributes:
-        anchor_id: 锚点规则标识（与 ``integration.LINK_RULES`` 的 ``rule_id`` 对应）。
+        anchor_id: 锚点规则标识（与 ``consistent_params.LINK_RULES`` 的 ``rule_id`` 对应）。
         label: 业务说明（关系本身）。
         detail: 不成立的具体说明。
         members: 参与该关系的业务字段名。
@@ -354,7 +354,7 @@ def detect_anchor_violations(
     经验区间外」；本函数查的是「量之间的锚点关系还成不成立」⇒ 参照系是
     **锚点关系本身**（如 ``MEL = ML_N + DDAM``）。
 
-    与第3层整合（``integration.propagate``）**共用同一批锚点事实**
+    与第3层整合（``consistent_params.propagate``）**共用同一批锚点事实**
     （``services/optimize_chain/anchors.py``）⇒ 一个改值、一个只读，关系只定义一次。
 
     数据不全时**不臆造**（回落口径）：缺段数 / 缺端点量 ⇒ 不报。
@@ -467,13 +467,13 @@ class ParamCheckReport:
         )
 
 
-def validate(
+def judge_param_validity(
     params: Mapping[str, float],
     limits: Optional[Mapping[str, float]] = None,
     windows: Optional[Mapping[str, Tuple[float, float]]] = None,
     machine_limits: Optional[Mapping[str, float]] = None,
 ) -> ParamCheckReport:
-    """校验一份参数集是否合理（**只识别，不处理**）。
+    """判定一份参数集是否有效（**只识别，不处理**）。
 
     四类检查一次跑完，缺省参照系即「不检查」：
 
@@ -520,5 +520,5 @@ __all__ = [
     'detect_window_violations',
     'detect_anchor_violations',
     'resolve_range_limits',
-    'validate',
+    'judge_param_validity',
 ]

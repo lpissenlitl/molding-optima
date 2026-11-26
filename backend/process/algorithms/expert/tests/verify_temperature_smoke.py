@@ -331,9 +331,9 @@ def test_scenario_f3_tg_missing_fallback():
             # glass_transition_temp 缺失
         ),
     )
-    # 4 段：raw [230, 220, 207, 193]
-    # 段 N raw 193 vs melt-60=170, 193 > 170 → 不钳
-    _assert_eq(steps[-1], 193.0, 'F3 段 N 不触发钳制（Tg 缺失兑底 melt-60=170, 193>170）')
+    # 4 段：raw [230, 220, 207, 192.63]
+    # 段 N raw 192.63 vs melt-60=170, 192.63 > 170 → 不钳
+    _assert_eq(steps[-1], 192.6, 'F3 段 N 不触发钳制（Tg 缺失兑底 melt-60=170, 192.63>170）')
 
 
 # ========== 场景 G：直通 vs 锁闭对照（PP）==========
@@ -564,17 +564,18 @@ def test_scenario_n_design_doc_consistency():
     )
     # 与设计文档一致（±1℃ 误差容差）
     # 【注意】设计文档原表按 5 段料筒给出；现口径 5 档 = 料筒 4 段 ⇒ 取前 4 项
-    # 注：4^1.2 ≈ 5.278（非线性幂函数），代码会经过 round(_,1) + round(_,0) 两层，
-    # 另外 Python round 使用 banker's rounding（half-to-even）。
-    # 例如：178.513 → round(_,1) → 178.5 → round(_,0) → 178.0（偶数方向）
-    # PP:    T[3] = 192.63 → 192.6 → 193
-    # PA66:  T[3] = 250.10 → 250.1 → 250
-    # PVC:   T[3] = 171.31 → 171.3 → 171
-    # PC:    T[3] = 270.10 → 270.1 → 270
-    _assert_list_close(steps_a, [230.0, 220.0, 207.0, 193.0], 'N PP 4 段', eps=0.5)
-    _assert_list_close(steps_b, [280.0, 272.0, 262.0, 250.0], 'N PA66 4 段', eps=0.5)
-    _assert_list_close(steps_c, [190.0, 185.0, 178.0, 171.0], 'N PVC 4 段', eps=0.5)
-    _assert_list_close(steps_d, [300.0, 292.0, 282.0, 270.0], 'N PC 4 段', eps=0.5)
+    # 注：4^1.2 ≈ 5.278（非线性幂函数），代码会经过 round(_,1) + round(_,2) 两层，
+    # 第二层不再改值（精度口径：统一 2 位小数，不取整）；
+    # 第一层 Python round 使用 banker's rounding（half-to-even）。
+    # 例如：178.513 → round(_,1) → 178.5 → round(_,2) → 178.5
+    # PP:    T[3] = 192.63 → 192.6
+    # PA66:  T[3] = 250.10 → 250.1
+    # PVC:   T[3] = 171.31 → 171.3
+    # PC:    T[3] = 270.10 → 270.1
+    _assert_list_close(steps_a, [230.0, 220.0, 207.0, 192.6], 'N PP 4 段', eps=0.5)
+    _assert_list_close(steps_b, [280.0, 272.0, 262.0, 250.1], 'N PA66 4 段', eps=0.5)
+    _assert_list_close(steps_c, [190.0, 185.0, 178.0, 171.3], 'N PVC 4 段', eps=0.5)
+    _assert_list_close(steps_d, [300.0, 292.0, 282.0, 270.1], 'N PC 4 段', eps=0.5)
 
 
 # ========== 主入口 ==========

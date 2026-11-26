@@ -27,7 +27,7 @@ django.setup()
 
 from process.services.optimize_chain.check_params import (
     detect_over_limit_violations,
-    validate,
+    judge_param_validity,
 )
 from process.services.shared.param_limits import (
     build_limits,
@@ -45,32 +45,32 @@ LIMITS = to_upper_limits(build_limits(MACHINE))
 
 def test_over_limit_is_reported():
     """超上限 ⇒ 第4层报出（不是静默放行）。"""
-    report = validate({'met_end_pos': 291.0}, machine_limits=LIMITS)
-    assert not report.ok
-    assert [item.param_name for item in report.over_limit_violations] == ['met_end_pos']
-    assert report.over_limit_violations[0].limit == 200.0
-    assert report.over_limit_violations[0].exceeded_by == 91.0
+    check_report = judge_param_validity({'met_end_pos': 291.0}, machine_limits=LIMITS)
+    assert not check_report.ok
+    assert [item.param_name for item in check_report.over_limit_violations] == ['met_end_pos']
+    assert check_report.over_limit_violations[0].limit == 200.0
+    assert check_report.over_limit_violations[0].exceeded_by == 91.0
 
 
 def test_setting_params_are_judged_too():
     """【统一口径】压力类参数同样按「它自己的上限」判（不再只判位置类）。"""
-    report = validate({'inj_pres_1': 150.0}, machine_limits=LIMITS)
-    assert not report.ok
-    assert [item.param_name for item in report.over_limit_violations] == ['inj_pres_1']
-    assert report.over_limit_violations[0].limit == 100.0
+    check_report = judge_param_validity({'inj_pres_1': 150.0}, machine_limits=LIMITS)
+    assert not check_report.ok
+    assert [item.param_name for item in check_report.over_limit_violations] == ['inj_pres_1']
+    assert check_report.over_limit_violations[0].limit == 100.0
     # 溯源：上限取自哪个设备字段（信息量比「来源类型」标记更大）
-    assert report.over_limit_violations[0].limit_field == 'max_set_injection_pressure'
+    assert check_report.over_limit_violations[0].limit_field == 'max_set_injection_pressure'
 
 
 def test_position_param_traces_stroke_field():
     """位置类参数的溯源字段 = 机台实测行程。"""
-    report = validate({'met_end_pos': 291.0}, machine_limits=LIMITS)
-    assert report.over_limit_violations[0].limit_field == 'max_injection_stroke'
+    check_report = judge_param_validity({'met_end_pos': 291.0}, machine_limits=LIMITS)
+    assert check_report.over_limit_violations[0].limit_field == 'max_injection_stroke'
 
 
 def test_business_names_are_judged_as_is():
     """业务命名进 ⇒ 业务命名判（分段 + 整段都覆盖）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {
             'inj_pos_1': 260.0,
             'met_pos_1': 300.0,
@@ -80,30 +80,30 @@ def test_business_names_are_judged_as_is():
         machine_limits=LIMITS,
     )
     assert sorted(
-        item.param_name for item in report.over_limit_violations
+        item.param_name for item in check_report.over_limit_violations
     ) == ['inj_pos_1', 'met_end_pos', 'met_pos_1', 'vps_pos']
 
 
 def test_missing_reference_is_not_judged():
     """没传参照系 ⇒ 不判。"""
-    report = validate({'met_end_pos': 291.0})
-    assert report.ok
-    assert not report.over_limit_violations
+    check_report = judge_param_validity({'met_end_pos': 291.0})
+    assert check_report.ok
+    assert not check_report.over_limit_violations
 
 
 def test_missing_machine_limits_gives_empty_table():
     """机台没录上限 ⇒ 参照系为空 ⇒ 不判（不臆造限值）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_end_pos': 291.0},
         machine_limits=to_upper_limits(build_limits({})),
     )
-    assert report.ok
+    assert check_report.ok
 
 
 def test_value_equal_to_limit_passes():
     """正好等于上限 ⇒ 不算超（判据是「大于」而非「大于等于」）。"""
-    report = validate({'met_end_pos': 200.0}, machine_limits=LIMITS)
-    assert report.ok
+    check_report = judge_param_validity({'met_end_pos': 200.0}, machine_limits=LIMITS)
+    assert check_report.ok
 
 
 def test_detect_returns_empty_without_limits():
@@ -114,8 +114,8 @@ def test_detect_returns_empty_without_limits():
 def test_over_limit_message_merges_multiple_items():
     """多处超限 ⇒ 合并成一条（另 N 项），代表项取超出量最大的那个。"""
     values = {'met_end_pos': 291.0, 'vps_pos': 260.0}
-    report = validate(values, machine_limits=LIMITS)
-    message = format_unfit_param_message(report.over_limit_violations)
+    check_report = judge_param_validity(values, machine_limits=LIMITS)
+    message = format_unfit_param_message(check_report.over_limit_violations)
     assert '另有 1 项超出可设定上限' in message
     # 熔胶终止位置超 91mm > VP 切换位置超 60mm ⇒ 代表项是熔胶终止位置
     assert '熔胶终止位置' in message

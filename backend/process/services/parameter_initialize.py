@@ -33,11 +33,11 @@ from masterdata.models.material import Polymer
 from masterdata.models.mold import Mold
 from process.algorithms.expert.initializer import ProcessInitializer
 from process.algorithms.expert.rule_matcher import InitRuleMatcher
-from .optimize_chain.integrate_params import (  # 第3层：整合参数
-    integrate,
+from .optimize_chain.consistent_params import (  # 导入第3层的入口：让参数集自洽
+    build_consistent_params,
     numeric_snapshot,
 )
-from .optimize_chain.check_params import validate  # 第4层：校验参数合理性
+from .optimize_chain.check_params import judge_param_validity  # 第4层：判定参数合理性
 from process.exceptions import (
     ERROR_MACHINE_NOT_FOUND,
     ERROR_MOLD_NOT_FOUND,
@@ -58,6 +58,9 @@ from .shared.spec_extract import (  # 参数提取专区（优化 / 初始化两
 from .shared.param_limits import (  # 参数限值专区（准备 + 校验，与优化链路共用同一判据与文案）
     build_limits,  # 允许区间表取值（守卫只收表，取值归本层）
     guard_parameter_limits,  # 统一的参数区间守卫
+)
+from .shared.param_precision import (  # 导入参数精度口径（与优化链路共用同一份档位）
+    quantize_params,  # 把数值字段规整成机台设定档位的小数位
 )
 
 logger = logging.getLogger(__name__)
@@ -713,16 +716,19 @@ def _create_process_parameter(
         **process_params_to_flat(proc_dict),
     }
 
-    # 第3层：整合参数（新建轮次没有旧值可比 ⇒ 不传导）
-    integrated = integrate(flat)
+    # 第3层：让参数集自洽（新建轮次没有旧值可比 ⇒ 不传导）
+    consistent_params = build_consistent_params(flat)
 
-    # 第4层：校验参数合理性（只报不阻断）
-    validation = validate(integrated.values)
-    if not validation.ok:
-        logger.warning('create_process_parameter validation: %s', validation.summary())
+    # 第4层 · 规范化：统一 2 位小数（落库与校验同用这一份值）
+    final_values = quantize_params(consistent_params.values)
+
+    # 第4层：判定参数合理性（只报不阻断）
+    check_report = judge_param_validity(final_values)
+    if not check_report.ok:
+        logger.warning('create_process_parameter check report: %s', check_report.summary())
 
     new_param = ProcessParameter.objects.create(
-        **integrated.values, company_id=company_id, organization_id=organization_id
+        **final_values, company_id=company_id, organization_id=organization_id
     )
 
     # 同步创建初始 TuningRecord（pending 状态，无缺陷反馈与实测观察）
@@ -766,16 +772,19 @@ def _copy_process_parameter(
         if value is not None:
             flat[field_name] = value
 
-    # 第3层：整合参数（复制是「原样复制」⇒ 没有数值改动 ⇒ 不传导）
-    integrated = integrate(flat, numeric_snapshot(source_param))
+    # 第3层：让参数集自洽（复制是「原样复制」⇒ 没有数值改动 ⇒ 不传导）
+    consistent_params = build_consistent_params(flat, numeric_snapshot(source_param))
 
-    # 第4层：校验参数合理性（只报不阻断）
-    validation = validate(integrated.values)
-    if not validation.ok:
-        logger.warning('copy_process_parameter validation: %s', validation.summary())
+    # 第4层 · 规范化：统一 2 位小数（落库与校验同用这一份值）
+    final_values = quantize_params(consistent_params.values)
+
+    # 第4层：判定参数合理性（只报不阻断）
+    check_report = judge_param_validity(final_values)
+    if not check_report.ok:
+        logger.warning('copy_process_parameter check report: %s', check_report.summary())
 
     new_param = ProcessParameter.objects.create(
-        **integrated.values, company_id=company_id, organization_id=organization_id
+        **final_values, company_id=company_id, organization_id=organization_id
     )
 
     # 同步创建初始 TuningRecord（pending 状态）

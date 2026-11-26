@@ -2837,12 +2837,16 @@ class AlgorithmEngine:
     # ========== 格式化输出 ==========
 
     def _format_output(self, params: ProductionParams):
-        """格式化输出。"""
+        """格式化输出：**统一 2 位小数**（机台设定支持小数 ⇒ 不分档）。
+
+        【注意】**不改计算精度** —— 上游算好的值在这里只做「统一小数位」
+        （不取整、不改量级）；温度的 1 位是上游计算精度，此处不提升。
+        """
         proc = params.process
 
         # list 元素也可能是 None（设备不支持某段时该位置留空），全部走 None-safe
-        proc.inj_pres_steps = [_round_or_none(v, 0) for v in proc.inj_pres_steps]
-        proc.inj_spd_steps = [_round_or_none(v, 0) for v in proc.inj_spd_steps]
+        proc.inj_pres_steps = [_round_or_none(v, 2) for v in proc.inj_pres_steps]
+        proc.inj_spd_steps = [_round_or_none(v, 2) for v in proc.inj_spd_steps]
         proc.inj_pos_steps = [_round_or_none(v, 2) for v in proc.inj_pos_steps]
         proc.inj_t = _round_or_none(proc.inj_t, 2)
         proc.inj_dly_t = _round_or_none(proc.inj_dly_t, 2)
@@ -2850,14 +2854,14 @@ class AlgorithmEngine:
         proc.vps_pos = _round_or_none(proc.vps_pos, 2)
         proc.vps_t = _round_or_none(proc.vps_t, 2)
 
-        proc.hold_pres_steps = [_round_or_none(v, 0) for v in proc.hold_pres_steps]
-        proc.hold_spd_steps = [_round_or_none(v, 0) for v in proc.hold_spd_steps]
+        proc.hold_pres_steps = [_round_or_none(v, 2) for v in proc.hold_pres_steps]
+        proc.hold_spd_steps = [_round_or_none(v, 2) for v in proc.hold_spd_steps]
         proc.hold_time_steps = [_round_or_none(v, 2) for v in proc.hold_time_steps]
 
-        # ========== 计量参数（与注射/保压保持一致：压力·转速 0 位，位置 2 位）==========
-        proc.met_pres_steps = [_round_or_none(v, 0) for v in proc.met_pres_steps]
-        proc.met_rot_spd_steps = [_round_or_none(v, 0) for v in proc.met_rot_spd_steps]
-        proc.met_back_pres_steps = [_round_or_none(v, 0) for v in proc.met_back_pres_steps]
+        # ========== 计量参数（与注射/保压保持一致：统一 2 位小数）==========
+        proc.met_pres_steps = [_round_or_none(v, 2) for v in proc.met_pres_steps]
+        proc.met_rot_spd_steps = [_round_or_none(v, 2) for v in proc.met_rot_spd_steps]
+        proc.met_back_pres_steps = [_round_or_none(v, 2) for v in proc.met_back_pres_steps]
         proc.met_pos_steps = [_round_or_none(v, 2) for v in proc.met_pos_steps]
 
         proc.cool_t = _round_or_none(proc.cool_t, 2)
@@ -2865,5 +2869,5 @@ class AlgorithmEngine:
         proc.pst_met_decomp_dist = _round_or_none(proc.pst_met_decomp_dist, 2)
         proc.met_end_pos = _round_or_none(proc.met_end_pos, 2)
 
-        proc.noz_temp = _round_or_none(proc.noz_temp, 0)
-        proc.brl_temp_steps = [_round_or_none(t, 0) for t in proc.brl_temp_steps]
+        proc.noz_temp = _round_or_none(proc.noz_temp, 2)
+        proc.brl_temp_steps = [_round_or_none(t, 2) for t in proc.brl_temp_steps]

@@ -16,7 +16,7 @@ from process.services.optimize_chain.check_params import (
     detect_anchor_violations,
     detect_range_violations,
     detect_window_violations,
-    validate,
+    judge_param_validity,
 )
 
 
@@ -109,7 +109,7 @@ def test_suckback_chain_break_reported_by_anchor_check():
 # --- 第4层的统一入口：一次跑完三类检查 --------------------------------------
 
 
-def test_validate_reports_the_anchor_mismatch():
+def test_judge_param_validity_reports_the_anchor_mismatch():
     """参照系（业务口径）：新建轮次没有旧值可比 ⇒ 第3层不传导，失配要由第4层报出来。"""
     params = {
         'met_stg': 1,
@@ -118,14 +118,14 @@ def test_validate_reports_the_anchor_mismatch():
         'pst_met_decomp_dist': 3.5,
     }
 
-    outcome = validate(params)
+    check_report = judge_param_validity(params)
 
-    assert not outcome.ok
-    assert [item.anchor_id for item in outcome.anchor_violations] == ['g1.meter_end_position']
-    assert outcome.messages()
+    assert not check_report.ok
+    assert [item.anchor_id for item in check_report.anchor_violations] == ['g1.meter_end_position']
+    assert check_report.messages()
 
 
-def test_validate_is_ok_when_everything_holds():
+def test_judge_param_validity_is_ok_when_everything_holds():
     """参照系（业务口径）：没查出问题 ⇒ ``ok``（不产噪声）。"""
     params = {
         'met_stg': 1,
@@ -136,17 +136,17 @@ def test_validate_is_ok_when_everything_holds():
         'inj_t': 3.0,
     }
 
-    outcome = validate(
+    check_report = judge_param_validity(
         params,
         limits={'injection_stroke': 300.0},
         windows={'inj_t': (1.0, 5.0)},
     )
 
-    assert outcome.ok
-    assert outcome.messages() == ()
+    assert check_report.ok
+    assert check_report.messages() == ()
 
 
-def test_validate_collects_all_three_kinds():
+def test_judge_param_validity_collects_all_three_kinds():
     """参照系：三类检查**一次跑完** —— 差值越限 / 工艺窗口 / 锚点失配。"""
     params = {
         'met_stg': 1,
@@ -157,14 +157,14 @@ def test_validate_collects_all_three_kinds():
         'inj_t': 8.0,                  # 超出窗口 (1, 5)
     }
 
-    outcome = validate(
+    check_report = judge_param_validity(
         params,
         limits={'injection_stroke': 200.0},
         windows={'inj_t': (1.0, 5.0)},
     )
 
-    assert not outcome.ok
-    assert [item.range_id for item in outcome.range_violations] == ['injection_stroke']
-    assert [item.field for item in outcome.window_violations] == ['inj_t']
-    assert [item.anchor_id for item in outcome.anchor_violations] == ['g1.meter_end_position']
-    assert len(outcome.messages()) == 3
+    assert not check_report.ok
+    assert [item.range_id for item in check_report.range_violations] == ['injection_stroke']
+    assert [item.field for item in check_report.window_violations] == ['inj_t']
+    assert [item.anchor_id for item in check_report.anchor_violations] == ['g1.meter_end_position']
+    assert len(check_report.messages()) == 3

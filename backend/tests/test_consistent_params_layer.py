@@ -1,7 +1,7 @@
-"""第3层（整合参数）的护栏。
+"""第3层（应用调整方案）的护栏。
 
-参照系 = 第3层的机制口径（见 ``services/optimize_chain/integrate_params.py``）：
-「**把方向变成物理上自洽的参数集**」。
+参照系 = 第3层的机制口径（见 ``services/optimize_chain/consistent_params.py``）：
+「**把调整方案变成物理上自洽的参数集**」。
 
 每条用例挂一个**独立于被测实现**的参照系：
 
@@ -14,11 +14,12 @@
 
 import pytest
 
-from process.services.optimize_chain.anchors import apply_mel_targets, resolve_mel_target
-from process.services.optimize_chain.integrate_params import (
+from process.services.optimize_chain.consistent_params import (
+    apply_mel_targets,
+    build_consistent_params,
     diff_numeric_fields,
-    integrate,
     propagate,
+    resolve_mel_target,
 )
 
 
@@ -223,7 +224,7 @@ def test_diff_only_reports_numeric_changes():
     assert direct == {}
 
 
-def test_integrate_applies_link_from_diff():
+def test_build_consistent_params_applies_link_from_diff():
     """参照系（业务口径）：改计量终止位置 ⇒ 计量位置跟着反推（写入前的数据体检）。"""
     previous = {
         'met_stg': 1,
@@ -234,7 +235,7 @@ def test_integrate_applies_link_from_diff():
     current = dict(previous)
     current['met_end_pos'] = 361.0
 
-    outcome = integrate(current, previous)
+    outcome = build_consistent_params(current, previous)
 
     assert outcome.values['met_end_pos'] == pytest.approx(361.0)
     assert outcome.values['met_pos_1'] == pytest.approx(357.5)
@@ -242,7 +243,7 @@ def test_integrate_applies_link_from_diff():
     assert outcome.derived_fields == ('met_pos_1',)
 
 
-def test_integrate_without_previous_does_not_propagate():
+def test_build_consistent_params_without_previous_does_not_propagate():
     """参照系（回落口径）：新建轮次没有旧值可比 ⇒ 不臆造改动。"""
     values = {
         'met_stg': 1,
@@ -251,14 +252,14 @@ def test_integrate_without_previous_does_not_propagate():
         'pst_met_decomp_dist': 3.5,
     }
 
-    outcome = integrate(values)
+    outcome = build_consistent_params(values)
 
     # 没有传导（met_pos_1 不被改成 357.5）
     assert outcome.values['met_pos_1'] == pytest.approx(357.29)
     assert outcome.derived_fields == ()
 
 
-def test_integrate_leaves_unrelated_fields_untouched():
+def test_build_consistent_params_leaves_unrelated_fields_untouched():
     """参照系（业务口径）：传导只碰锚点关系涉及的量 ⇒ 其它参数原样落库。"""
     previous = {
         'met_stg': 1,
@@ -272,7 +273,7 @@ def test_integrate_leaves_unrelated_fields_untouched():
     current['met_end_pos'] = 361.0
     current['inj_spd_1'] = 55.0
 
-    outcome = integrate(current, previous)
+    outcome = build_consistent_params(current, previous)
 
     assert outcome.values['inj_spd_1'] == pytest.approx(55.0)   # 不受牵连
     assert outcome.values['inj_t'] == pytest.approx(2.0)         # 不受牵连
@@ -320,7 +321,7 @@ def test_mel_target_is_satisfied_through_metering_position():
     assert current['met_end_pos'] == pytest.approx(360.79)   # MEL 没被直接改
 
     # 再确定 MEL：由计量位置 + 松退算出 —— 目标恰好被满足
-    outcome = integrate(current, previous)
+    outcome = build_consistent_params(current, previous)
 
     assert outcome.values['met_end_pos'] == pytest.approx(361.0)
     assert outcome.values['met_pos_1'] == pytest.approx(357.5)
@@ -352,6 +353,6 @@ def test_mel_and_ddam_adjustments_stack_on_metering_position():
     assert current['met_pos_1'] == pytest.approx(367.29)
 
     # MEL 再由 ML_N + DDAM 算出 = 367.29 + 5.0 = 372.29
-    outcome = integrate(current, previous)
+    outcome = build_consistent_params(current, previous)
 
     assert outcome.values['met_end_pos'] == pytest.approx(372.29)

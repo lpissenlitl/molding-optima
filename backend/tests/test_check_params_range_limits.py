@@ -23,7 +23,7 @@ django.setup()
 from process.services.optimize_chain.check_params import (
     RANGE_CHECKS,
     resolve_range_limits,
-    validate,
+    judge_param_validity,
 )
 from process.services.shared.param_limits import (
     build_limits,
@@ -66,83 +66,83 @@ def test_missing_machine_stroke_gives_empty_limits():
 
 def test_range_violation_is_reported_after_wiring():
     """差值超行程 ⇒ 第4层报出（不是静默放行）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 1, 'met_pos_1': 300.0, 'vps_pos': 50.0},
         limits=LIMITS,
     )
 
-    assert not report.ok
-    assert [item.range_id for item in report.range_violations] == ['injection_stroke']
-    assert report.range_violations[0].actual == pytest.approx(250.0)
-    assert report.range_violations[0].limit == 200.0
+    assert not check_report.ok
+    assert [item.range_id for item in check_report.range_violations] == ['injection_stroke']
+    assert check_report.range_violations[0].actual == pytest.approx(250.0)
+    assert check_report.range_violations[0].limit == 200.0
 
 
 def test_last_stage_member_follows_stage_count():
     """``{last}`` 跟随熔胶段数 ⇒ 判的是**实际末段**的位置。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 2, 'met_pos_2': 300.0, 'vps_pos': 50.0},
         limits=LIMITS,
     )
 
-    assert [item.range_id for item in report.range_violations] == ['injection_stroke']
-    assert report.range_violations[0].members == ('met_pos_2', 'vps_pos')
+    assert [item.range_id for item in check_report.range_violations] == ['injection_stroke']
+    assert check_report.range_violations[0].members == ('met_pos_2', 'vps_pos')
 
 
 def test_difference_within_limit_is_not_reported():
     """差值不超 ⇒ 不报（差值口径与单参数口径**各判各的**）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 1, 'met_pos_1': 180.0, 'vps_pos': 50.0},
         limits=LIMITS,
     )
 
-    assert not report.range_violations
+    assert not check_report.range_violations
 
 
 def test_value_equal_to_limit_passes():
     """正好等于行程 ⇒ 不算超（判据是「大于」而非「大于等于」）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 1, 'met_pos_1': 250.0, 'vps_pos': 50.0},
         limits=LIMITS,
     )
 
-    assert not report.range_violations
+    assert not check_report.range_violations
 
 
 def test_missing_reference_is_not_judged():
     """没传限值表 ⇒ 不判。"""
-    report = validate({'met_stg': 1, 'met_pos_1': 300.0, 'vps_pos': 50.0})
+    check_report = judge_param_validity({'met_stg': 1, 'met_pos_1': 300.0, 'vps_pos': 50.0})
 
-    assert report.ok
-    assert not report.range_violations
+    assert check_report.ok
+    assert not check_report.range_violations
 
 
 def test_missing_member_value_is_not_judged():
     """成员缺值 ⇒ 不报（不臆造差值）。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 1, 'met_pos_1': 300.0},
         limits=LIMITS,
     )
 
-    assert not report.range_violations
+    assert not check_report.range_violations
 
 
 def test_missing_stage_count_is_not_judged():
     """缺熔胶段数 ⇒ 定位不到末段 ⇒ 不报。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_pos_1': 300.0, 'vps_pos': 50.0},
         limits=LIMITS,
     )
 
-    assert not report.range_violations
+    assert not check_report.range_violations
 
 
 def test_difference_check_does_not_touch_over_limit_violations():
     """差值越限**不落** ``over_limit_violations`` ⇒ 出口只读后者 ⇒ 不触发拒绝。"""
-    report = validate(
+    check_report = judge_param_validity(
         {'met_stg': 1, 'met_pos_1': 300.0, 'vps_pos': 50.0},
         limits=LIMITS,
         machine_limits=to_upper_limits(build_limits(MACHINE)),
     )
 
-    assert [item.range_id for item in report.range_violations] == ['injection_stroke']
-    assert [item.param_name for item in report.over_limit_violations] == ['met_pos_1']
+    assert [item.range_id for item in check_report.range_violations] == ['injection_stroke']
+    assert [item.param_name for item in check_report.over_limit_violations] == ['met_pos_1']

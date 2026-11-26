@@ -39,11 +39,14 @@ from django.db.models import Max, Q
 from extensions.exceptions import (
     BizException, ERROR_ACCESS_DENIED, ERROR_DATA_NOT_FOUND, ERROR_ILLEGAL_ARGUMENT,
 )
-from .optimize_chain.integrate_params import (  # 第3层：整合参数
-    integrate,
+from .optimize_chain.consistent_params import (  # 导入第3层的入口：让参数集自洽
+    build_consistent_params,
     numeric_snapshot,
 )
-from .optimize_chain.check_params import validate  # 第4层：校验参数合理性
+from .optimize_chain.check_params import judge_param_validity  # 第4层：判定参数合理性
+from .shared.param_precision import (  # 导入参数精度口径（与优化 / 初始化链路共用同一份档位）
+    quantize_params,  # 把数值字段规整成机台设定档位的小数位
+)
 from process.exceptions import ERROR_PROCESS_ROUND_SEALED
 from process.models import ProcessParameter, ProcessCondition, TuningRecord
 from utils.db import build_filters, parse_ordering, paginate_queryset
@@ -347,18 +350,21 @@ def update_parameter(parameter_id: int, parameter: dict) -> dict:
     # 业务身份锁：白名单式扣除受保护字段
     allowed_fields = ProcessParameter.get_allowed_fields() - PARAMETER_LOCKED_FIELDS
 
-    # 第3层：整合参数（只对数据负责：不论谁写的，落库前都过一遍）
+    # 第3层：让参数集自洽（只对数据负责：不论谁写的，落库前都过一遍）
     # 旧值 = 数据库里的当前值 ⇒ 差分出「这次改动了哪些量」⇒ 走锚点传导
-    integrated = integrate(parameter_kwargs, numeric_snapshot(parameter_obj))
-    if integrated.touched:
-        _logger.info('update_parameter integration: %s', integrated.summary())
+    consistent_params = build_consistent_params(parameter_kwargs, numeric_snapshot(parameter_obj))
+    if consistent_params.touched:
+        _logger.info('update_parameter consistent params: %s', consistent_params.summary())
 
-    # 第4层：校验参数合理性（只报不阻断）
-    validation = validate(integrated.values)
-    if not validation.ok:
-        _logger.info('update_parameter validation: %s', validation.summary())
+    # 第4层 · 规范化：统一 2 位小数（落库与校验同用这一份值）
+    final_values = quantize_params(consistent_params.values)
 
-    parameter_obj.update_info(allow_fields=allowed_fields, **integrated.values)
+    # 第4层：判定参数合理性（只报不阻断）
+    check_report = judge_param_validity(final_values)
+    if not check_report.ok:
+        _logger.info('update_parameter check report: %s', check_report.summary())
+
+    parameter_obj.update_info(allow_fields=allowed_fields, **final_values)
     return parameter_obj.to_dict()
 
 
@@ -404,13 +410,16 @@ def clone_round_from_parameter(parameter_id: int, company_id: int = None) -> dic
     # 只拷工艺标量字段（快照口径：排除元数据 / 关系 / 来源标记 / 版本序号）
     snapshot = snapshot_parameter(source)
 
-    # 第3层：整合参数（克隆是「原样复制」⇒ 没有数值改动 ⇒ 不传导）
-    integrated = integrate(snapshot, numeric_snapshot(source))
+    # 第3层：让参数集自洽（克隆是「原样复制」⇒ 没有数值改动 ⇒ 不传导）
+    consistent_params = build_consistent_params(snapshot, numeric_snapshot(source))
 
-    # 第4层：校验参数合理性（只报不阻断）
-    validation = validate(integrated.values)
-    if not validation.ok:
-        _logger.warning('clone_round validation: %s', validation.summary())
+    # 第4层 · 规范化：统一 2 位小数（落库与校验同用这一份值）
+    final_values = quantize_params(consistent_params.values)
+
+    # 第4层：判定参数合理性（只报不阻断）
+    check_report = judge_param_validity(final_values)
+    if not check_report.ok:
+        _logger.warning('clone_round check report: %s', check_report.summary())
 
     new_param = ProcessParameter.objects.create(
         process_condition=source.process_condition,
@@ -418,7 +427,7 @@ def clone_round_from_parameter(parameter_id: int, company_id: int = None) -> dic
         param_source="manual_adjusted",
         company_id=source.company_id,
         organization_id=source.organization_id,
-        **integrated.values,
+        **final_values,
     )
 
     # 1:1 契约：同步建 pending 的 TuningRecord（新轮未评价 ⇒ 未封存 ⇒ 参数可编辑）

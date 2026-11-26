@@ -14,14 +14,14 @@
 ================================================================================
 
 本目录里的**四个平级模块**就是调参链的 4 层，每层只回答一个问题，
-依赖**单向**（``anchors ← decide_adjustment ← integrate_params ← check_params``）：
+依赖**单向**（``anchors ← decide_adjustment ← consistent_params ← check_params``）：
 
 ==============  ==============================  ==============================
 层              模块                            回答什么
 ==============  ==============================  ==============================
 第1层           各算法包（fuzzy/llm/empirical） 算法给出调整方向（平级建议）
 第2层           ``decide_adjustment.py``        按调机策略筛规则，给出**明确的**调整方案
-第3层           ``integrate_params.py``         整合参数（物理上自洽）
+第3层           ``consistent_params.py``         整合参数（物理上自洽）
 第4层           ``check_params.py``             校验参数合理性（**只读**，不改值）
 底座            ``anchors.py``                  字段口径 + 锚点关系（只定义一次）
 ==============  ==============================  ==============================
@@ -35,12 +35,12 @@
     scheme = build_adjustment_scheme(recommendations, ...)
 
     # 第3层：整合参数（写入方向 + 锚点传导自洽）
-    #   from process.services.optimize_chain.integrate_params import apply_scheme
-    integrated = apply_scheme(baseline, scheme, previous=baseline)
+    #   from process.services.optimize_chain.consistent_params import build_adjusted_params
+    integrated = build_adjusted_params(baseline, scheme, previous=baseline)
 
     # 第4层：校验参数合理性（只报不阻断）
-    #   from process.services.optimize_chain.check_params import validate
-    validation = validate(integrated.values)
+    #   from process.services.optimize_chain.check_params import judge_param_validity
+    check_report = judge_param_validity(integrated.values)
 
 【注意】**红线**：业务判断（场景是什么 / 调哪些 / 按什么次序 / 留几个）必须是**数据**
 （场景清单在本文件的「业务规则」段），代码只负责读 + 匹配 + 裁决；
@@ -57,7 +57,7 @@
 =============================  ==============================================
 ``anchors.py``                 底座：字段口径 + 锚点关系（只定义一次）
 ``decide_adjustment.py``       第2层：策略裁决（歧义消解归此层）
-``integrate_params.py``        第3层：参数整合（物理自洽）
+``consistent_params.py``        第3层：参数整合（物理自洽）
 ``check_params.py``            第4层：参数校验（只读，只报不阻断）
 ``defect_selection.py``        缺陷选取（选哪个缺陷去推理）
 =============================  ==============================================

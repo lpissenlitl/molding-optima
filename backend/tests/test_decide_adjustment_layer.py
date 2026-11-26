@@ -1,16 +1,16 @@
 """第2层（结合实际情况，确定明确的调整方案）的护栏。
 
 参照系 = 第2层的机制口径（见 ``services/optimize_chain/decide_adjustment.py``）与分层约定：
-「**歧义消解归第2层**（谁让位 / 谁能同调），第3层只做参数整合」。
+「**歧义消解归第2层**（谁让位 / 谁能同调），第3层只应用调整方案」。
 
 这些用例锁的是**机制契约**，不是某张具体优先级表 —— 表由调用方注入。
 
 用例里的 ``_apply`` 就是 **service 层的那条链**：
-第2层定方向 → 第3层整合（两步行，让用例也能看清「哪层产出什么」）。
+第2层定方向 → 第3层应用方案（两步行，让用例也能看清「哪层产出什么」）。
 """
 import pytest
 
-from process.services.optimize_chain.anchors import FILL_RATIO_MODE, resolve_fill_target
+from process.services.optimize_chain.anchors import FILL_RATIO_MODE
 from process.services.optimize_chain.decide_adjustment import (
     ScenarioStrategy,
     collect_candidates,
@@ -21,7 +21,7 @@ from process.services.optimize_chain.decide_adjustment import (
     resolve_scheme,
     select_strategy,
 )
-from process.services.optimize_chain.integrate_params import apply_scheme
+from process.services.optimize_chain.consistent_params import build_adjusted_params, resolve_fill_target
 
 
 # 基线：ML_N 357.29 + DDAM 3.5 = MEL 360.79（自洽）
@@ -47,7 +47,7 @@ def _apply(baseline, recommendations, feedback=None, mold_info=None, **kwargs):
     充填量比例口径要的重量（上层不替它挑）。
 
     Returns:
-        ``(scheme, integrated)`` —— 第2层的调整方案 + 第3层整合后的参数集。
+        ``(scheme, adjusted_params)`` —— 第2层的调整方案 + 第3层调整后的参数集。
     """
     candidates = collect_candidates(recommendations)
     scheme = resolve_scheme(
@@ -55,7 +55,7 @@ def _apply(baseline, recommendations, feedback=None, mold_info=None, **kwargs):
         candidates.targets,
         **kwargs,
     )
-    return scheme, apply_scheme(
+    return scheme, build_adjusted_params(
         baseline, scheme,
         feedback=feedback, mold_info=mold_info,
     )
@@ -194,7 +194,7 @@ def test_layer2_does_not_check_local_value_presence():
     assert candidates.names == ('inj_spd_2',)
 
     scheme = resolve_scheme(candidates.names, candidates.targets)
-    outcome = apply_scheme(BASE, scheme)
+    outcome = build_adjusted_params(BASE, scheme)
 
     # 第3层：照写（不剔除、不留痕）
     assert outcome.values['inj_spd_2'] == pytest.approx(45.0)
@@ -341,7 +341,7 @@ def test_no_scenario_keeps_previous_behavior():
 def test_fill_target_scales_stroke_by_weight_ratio():
     """充填量目标 = 当前行程 × 重量比；落点是末段计量位置。
 
-    参照系：``anchors.resolve_fill_target`` 的物理口径（行程 ∝ 充填量 ∝ 重量）。
+    参照系：``consistent_params.resolve_fill_target`` 的物理口径（行程 ∝ 充填量 ∝ 重量）。
     """
     target = resolve_fill_target(FILL_BASE, target_weight=110.0, actual_weight=100.0)
 
@@ -406,7 +406,7 @@ def test_fill_target_replaces_mel_delta():
 def test_without_fill_target_mel_uses_delta():
     """无充填量目标 ⇒ 回落 MEL 增量口径（旧 MEL + ΔMEL）。
 
-    参照系：``anchors.resolve_mel_target`` 的两步式推算。
+    参照系：``consistent_params.resolve_mel_target`` 的两步式推算。
     """
     scheme, outcome = _apply(FILL_BASE, [_rec('met_end_pos', 361.0)])
 
