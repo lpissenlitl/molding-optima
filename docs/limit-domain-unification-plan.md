@@ -166,14 +166,14 @@ engine  一条「声明上界」路径：查该参数自己的上限 → 整段�
 |---|---|
 | 改 | `AlgorithmContext`：删 `position_limits` 键 |
 | 改 | `_compose_algorithm_context`：`'param_limits': to_family_limits(build_limits(machine_info))`；删 `'position_limits'` |
-| 改 | 第4层调用：`validate(..., position_limits=...)` → 统一上限表 |
+| 改 | 第4层调用：`judge_param_validity(..., position_limits=...)` → 统一上限表 |
 | 改 | 文案调用：`format_position_over_stroke_message(...)` → 新的通用文案函数 |
 
 ### 5.3 `backend/process/services/optimize_chain/check_params.py`
 
 | 动作 | 对象 |
 |---|---|
-| 改 | `validate(...)`：删 `position_limits` 入参，改用统一上限表 |
+| 改 | `judge_param_validity(...)`：删 `position_limits` 入参，改用统一上限表 |
 | 改 | `detect_position_violations` → 并入通用 `detect_over_limits`（第4层统一识别） |
 | 改 | `ParamCheckReport.position_violations` → `over_limit_violations` |
 | 改 | `ParamCheckReport.messages()` / `summary()` 同步 |

@@ -212,7 +212,7 @@
 
 | 规则 | 落点 | 说明 |
 |---|---|---|
-| **SS-01** | 策略清单 / 第2层目标口径 | 已有 `fill_ratio` 口径（`anchors.resolve_fill_target`） |
+| **SS-01** | 策略清单 / 第2层目标口径 | 已有 `fill_ratio` 口径（`consistent_params.resolve_fill_target`） |
 | **SS-09** | 规则库或策略 | 背压被清机改 0 ⇒ 恢复 —— 简单可判 |
 | **SK-04** | 复用 SS-01 | 缩痕伴随充填不足时先补充填 |
 | **G-01 / G-03 / G-04** | 编排层纪律 | 已有"反馈证伪链"与 `max_items` 机制 |

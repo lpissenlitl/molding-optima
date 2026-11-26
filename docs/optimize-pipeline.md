@@ -48,12 +48,12 @@
    │                    │     resolve_scheme → resolve_priority（裁决）    │
    │                    │     _apply_decision_status → 裁决状态回填建议    │
    │                    │                                                    │
-   │                    │ ⑤ 第3层：整理最终工艺                             │
-   │                    │   apply_scheme → integrate（锚点传导）            │
+   │                    │ ⑤ 第3层：应用调整方案                           │
+   │                    │   build_adjusted_params → build_consistent_params │
    │                    │   _detect_zero_landing → 零落地即中止             │
-   │                    │   _quantize_numeric_fields → 落库/响应同源        │
-   │                    │ ⑥ 第4层：校验（只识别不改值）                    │
-   │                    │   validate → 越限则拒绝本轮                      │
+   │                    │ ⑥ 第4层：参数合理性（规范化 → 判定 → 处置）       │
+   │                    │   quantize_params → 统一 2 位小数                 │
+   │                    │   judge_param_validity → 越限则拒绝本轮          │
    │                    │   _build_suggestion_payload → 建议分组载荷         │
    │                    └────────────────────────────────────────────────────┘
    │
@@ -262,17 +262,17 @@
 
 ---
 
-## 5. ⑤ 整理最终工艺（L3 落地 + L4 校验）
+## 5. ⑤ 应用调整方案（L3 落地 + L4 校验）
 
 ### 5.1 L3 · 锚点传导
 
-`apply_scheme(baseline, scheme, previous=baseline, feedback=..., mold_info=...)`（`integrate_params.py` L512-615）：
+`build_adjusted_params(baseline, scheme, previous=baseline, feedback=..., mold_info=...)`（`consistent_params.py` L810 起）：
 
 ```
 scheme.assignments  ──→ 直接写入
 MEL 目标 + 口径     ──→ resolve_fill_target（按比例解算注射行程）→ met_pos_N
 step_down 口径      ──→ resolve_step_down（当前设定 × (1 − 步长)）—— 15.1 新增
-                    ──→ integrate()（物理联动传导：位置类双向同步等）
+                    ──→ build_consistent_params()（物理联动传导：位置类双向同步等）
                     ──→ _detect_zero_landing（零落地检测）
 ```
 
@@ -280,19 +280,21 @@ step_down 口径      ──→ resolve_step_down（当前设定 × (1 − 步�
   「要哪两个重量」是**口径**的事 ⇒ 上层只递原料，不替它挑（15.3）；
 - **零落地** ⇒ `BizException(ERROR_OPERATION_FAILED, '本轮调整无法落地（...）')`（L1520-1529）。
 
-### 5.2 出口定稿
+### 5.2 第4层 · 参数合理性（规范化 → 判定 → 处置）
 
-`_quantize_numeric_fields(integrated.values)`（L1533）⇒ 统一两位小数
-⇒ **落库值与响应值同一份**（L4 也据此判定）。
+**规范化**（口径见 `shared/param_precision.py`）：`quantize_params(adjusted_params.values)`（L1409）
+⇒ **统一 2 位小数**（机台设定支持小数 ⇒ 不分档、不取整）
+⇒ **落库值与响应值同一份**（校验也据此判定）。
+✅ 规范化**不改物理量**（只规第 3 位及以后的小数：`63.756 → 63.76`）⇒ 第3层的目标值与最终落库值一致。
 
-### 5.3 L4 · 校验（只识别不改值）
-
-`validate(new_parameter_dict, limits=..., machine_limits=...)`：
+**判定**（第4层模块只识别不改值）：`judge_param_validity(new_parameter_dict, limits=..., machine_limits=...)`
 
 - **不越限** ⇒ 只记日志，**不改值**；
-- **越限**（`over_limit_violations`）⇒ `BizException(ERROR_PROCESS_UNFIT_PARAM, ...)` ⇒ **拒绝本轮**。
+- **越限**（`over_limit_violations`）⇒ 交编排层处置。
 
-### 5.4 建议载荷
+**处置**（在编排层）：越限 ⇒ `BizException(ERROR_PROCESS_UNFIT_PARAM, ...)` ⇒ **拒绝本轮**。
+
+### 5.3 建议载荷
 
 `_build_suggestion_payload(recommendations, algorithm_sources, baseline, applied_values)`（L1557）
 ⇒ 按分类归拢成前端要的 `groups`。

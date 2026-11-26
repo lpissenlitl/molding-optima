@@ -24,7 +24,7 @@
 > | `services/policies.py` | `services/optimize_chain/decide_adjustment.py`（已并入） |
 > | `services/optimize_chain/decide_direction.py` | `services/optimize_chain/decide_adjustment.py`（2026-11-25 改名） |
 > | `services/optimize_chain/tuning_strategy.py` | `services/optimize_chain/decide_adjustment.py`（已并入，2026-11-25） |
-> | `algorithms/integrate_params.py` | `services/optimize_chain/integrate_params.py` |
+> | `algorithms/integrate_params.py` | `services/optimize_chain/consistent_params.py` |
 > | `algorithms/check_params.py` | `services/optimize_chain/check_params.py` |
 > | `algorithms/anchors.py` | `services/optimize_chain/anchors.py` |
 >
@@ -34,7 +34,7 @@
 > |---|---|
 > | `AdjustmentPlan` | `AdjustmentScheme`（`decide_adjustment.py`） |
 > | `build_plan` | `resolve_scheme`（**入口** = `build_adjustment_scheme`） |
-> | `apply_plan` | `apply_scheme`（`integrate_params.py`） |
+> | `apply_plan` | `build_adjusted_params`（`consistent_params.py`；曾用名 `apply_scheme`） |
 > | `ScenarioContext` / `build_scenario_context` | **已删**（批次 15.2）⇒ 改**事实表**（`decide_adjustment.py::collect_facts`） |
 > | `decide_tuning`（曾用名，**未落地**） | `decide_adjustment` |
 >
@@ -50,7 +50,7 @@
 |---|---|---|
 | L1 模糊推理 / 经验规则 / LLM | **一堆平级建议**（调什么能改善） | ✅ 在跑 |
 | **L2 策略** | **这一轮调哪几个、按什么次序、口径多少、谁退出** | ✅ **12.3 起开始裁决**（清单：S1 一条 + 兜底一条） |
-| L3 整合参数 | 自洽的参数集 | ✅ 在跑 |
+| L3 应用调整方案 | 自洽的参数集 | ✅ 在跑 |
 | L4 校验 | 合理性体检 | ✅ 在跑 |
 
 ⇒ **L1 产出不变，换个 L2 策略，最终落地结果就不同**（用户原话，§2.1）。
@@ -412,7 +412,7 @@ ScenarioStrategy(
 | **15.1** | ✅ **已落地**（2026-11-25）—— **合格态调机策略**（**不新建引擎、不新判据源**）：① `ScenarioStrategy` 扩一个能力 `candidate_params`（**场景自带候选** —— 算法零产出时仍能有调机对象）；② 场景清单新增 `qualified_efficiency`（条件 = `last_tuning_result == 'qualified'`，候选/白名单/优先项 = `inj_pres_1`，`max_items=1`，口径 = `step_down`）；③ L3 新增**第二个口径 `step_down`**（递减步进：目标 = 当前设定 × (1 − 步长)，步长初值 5%）—— **不依赖物理模型**；④ `apply_scheme` 从「只对 `met_end_pos` 走口径」**推广为逐字段按口径**；⑤ fail-fast 从「L1 零产出」**移到「L2 零候选」**（**对非合格态行为完全等价**）；⑥ 前端恢复合格态【获取优化工艺】入口 | ✅ pytest **242 passed**（236 基线 + 6 条新用例）；契约用例 `tests/test_qualified_strategy.py` 6 条全过；前端 `type-check` 通过；⚠️ **步长 5% 是初值不是结论**（待实测标定）；⚠️ **只降压力** —— 省周期（`cool_t`）、「降过头」回退机制、「合格但无可省项」的前端表现**仍为预留项**（见 `docs/qualified-tuning-boundary.md` §6 R3–R5） |
 | **15.2** | ✅ **已落地**（2026-11-25）—— **第2层收成单入口 + 事实表取代上下文对象**（**逻辑分层**：一个完整工作 = 多个依次完成的步骤，每步职责清晰）：① 新增 L2 单入口 `build_adjustment_scheme`（`optimize_chain/decide_adjustment.py`）—— 挑料（`collect_facts`）/ 派生（`fill_gap` / `current_stage`）/ 匹配（`select_strategy`）/ 裁决（`resolve_scheme`）/ 回填（`_apply_decision_status`）**全在它内部**；② `ScenarioContext` / `CONTEXT_FIELDS` / `build_scenario_context` **删除** ⇒ 条件求值改读**事实表**（映射）⇒ §10 拍板 E 真正落地（字段名不再写死在代码里）；③ service 层的「构建上下文」一步去掉 ⇒ 只**交原料**（`feedback` / `mold_info` / 上轮落地参数）拿**结论**（`AdjustmentScheme`）；④ L3 的实测输入由 `collect_weights` **直接从原料取**（不经 L2 转手） | ✅ pytest **302 passed**（全量；`tests/` 目录 247 条）；**行为零变化** —— 事实表只放取到的值，而条件求值「取不到 ⇒ 不命中」⇒ 与原「值为 `None` ⇒ 不命中」等价；⚠️ **回填时机前移**（进决策层内部 ⇒ 早于编排层的 fail-fast）⇒ 但 fail-fast 抛异常不返回 ⇒ **无外部可见差异**；⚠️ **阶段进度日志少了 `interface_tag`**（那条日志随阶段推导一起搬进了决策层） |
 | **15.3** | ✅ **已落地**（2026-11-25）—— **实测输入归位到口径**（service 不替 L3 挑）：① `anchors.py`（**底座**）新增 `read_weights(feedback, mold_info)` + 键名常量 `ACTUAL_WEIGHT_KEY` / `TARGET_WEIGHT_KEY`；`to_float` 从 `decide_adjustment` **移到底座**（L3 也要用）；② L3 `apply_scheme` 的 `fill_weights` 入参**删除** ⇒ 改为收 `feedback` / `mold_info`，**自己**取重量喂 `resolve_fill_target`；③ 编排层的 `collect_weights` 调用**删除** ⇒ 只递原料；④ 决策层的 `collect_weights` / 两个键名常量**删除** ⇒ L2 也从 `anchors.read_weights` 取（L2 派生 `fill_gap`、L3 解算行程目标**同源**） | ✅ pytest **302 passed**（与 15.2 基线一致）；**行为零变化** —— 取数时机由「编排层在 L2 之后」移到「L3 内部」，同一份原料、同一套取数逻辑 ⇒ 值完全相同；⚠️ **取数次数减少** —— L3 只在 `fill_ratio` 口径且有 MEL 目标时才取（原先每次都取）⇒ 无副作用；⚠️ **`apply_scheme` 对外签名变更** —— `fill_weights` 参数删除（影响 1 处生产调用 + 2 处测试） |
-| **15.4** | ✅ **已落地**（2026-11-25）—— **L2 两个模块合并为一个并改名**（**一个文件 = 一层**）：① `decide_direction.py`（**机制**：怎么裁决）+ `tuning_strategy.py`（**规则**：业务经验）→ 合并为 **`decide_adjustment.py`**（**机制 + 规则 + 入口同住一个文件**）；② `defect_selection.py` 仍只负责**缺陷选取**（只读 `sort_defects_by_stage`）⇒ 单一真相源不破；③ 缺陷码译文表另立公共底座 `algorithms/common/defect_codes.py`（**跨算法线公共**，零外部依赖） | ✅ pytest **302 passed**；**零行为变化** —— 纯文件合并 + 改名 + import 路径同步（调用点 3 处：`parameter_optimize.py` / `integrate_params.py` / `defect_selection.py`）；换算表见 `docs/algorithm-layering-plan.md`「路径变更公告」 |
+| **15.4** | ✅ **已落地**（2026-11-25）—— **L2 两个模块合并为一个并改名**（**一个文件 = 一层**）：① `decide_direction.py`（**机制**：怎么裁决）+ `tuning_strategy.py`（**规则**：业务经验）→ 合并为 **`decide_adjustment.py`**（**机制 + 规则 + 入口同住一个文件**）；② `defect_selection.py` 仍只负责**缺陷选取**（只读 `sort_defects_by_stage`）⇒ 单一真相源不破；③ 缺陷码译文表另立公共底座 `algorithms/common/defect_codes.py`（**跨算法线公共**，零外部依赖） | ✅ pytest **302 passed**；**零行为变化** —— 纯文件合并 + 改名 + import 路径同步（调用点 3 处：`parameter_optimize.py` / `consistent_params.py` / `defect_selection.py`）；换算表见 `docs/algorithm-layering-plan.md`「路径变更公告」 |
 
 ⚠️ **现状更新（2026-11-19）** —— 缺陷选取的**载体**已改（**判定口径不变**）：
 
@@ -465,7 +465,7 @@ ScenarioStrategy(
 > **下一轮接续点**：先读 §12.5 的三条拍板结论；要做 `peak_ratio` 时先解 §12.5-① 的
 > 方向歧义，再按 §12.4 定接口（求解器注册表 / 输入包届时定型）。**不要重做 §12.1**。
 > ⚠️ **2026-11-25 更新**：14.2「求解器注册表」**仍未建** —— 15.1 的第二个口径
-> `step_down` 走的是 `apply_scheme` 里的**直接分支**（与 `fill_ratio` 同款）⇒
+> `step_down` 走的是 `build_adjusted_params` 里的**直接分支**（与 `fill_ratio` 同款）⇒
 > **注册表 / 输入包**依然待定型（等 `peak_ratio` 或第二个非派生量口径）。
 
 ### 12.1 现状体检（2026-11-24 核实）
@@ -474,7 +474,7 @@ ScenarioStrategy(
 |---|---|---|
 | L2 出口 | `AdjustmentScheme.assignments` = (字段名, L1 的 `recommended_value`) ⇒ **原样透传** | `decide_adjustment.py` |
 | L2 口径位 | `ScenarioStrategy.target_mode: str`（**场景级单值**），且**只对 `met_end_pos` 生效**（`resolve_scheme` 只在 `G1_AUTO_FIELD` 保留时才记它） | `decide_adjustment.py` |
-| L3 求解 | `apply_scheme` 读 `plan.target_mode == 'fill_ratio'` ⇒ `resolve_fill_target`（重量比例 → 行程）；**其余字段无分支** ⇒ 直接写 L1 绝对值 | `integrate_params.py` |
+| L3 求解 | `build_adjusted_params` 读 `plan.target_mode == 'fill_ratio'` ⇒ `resolve_fill_target`（重量比例 → 行程）；**其余字段无分支** ⇒ 直接写 L1 绝对值 | `consistent_params.py` |
 | 6 条场景 | 只有 `filling_first` 写 `target_mode='fill_ratio'`（作用于 `met_end_pos`）；其余 5 条走默认 `'delta'` | `decide_adjustment.py` |
 | 死代码 | `ScenarioStrategy.uses_fill_ratio` **零调用点** | `decide_adjustment.py` |
 
@@ -505,7 +505,7 @@ ScenarioStrategy(
 |---|---|---|
 | **service** | 提供**实测事实** | 已有 `actual_weight`；本批**可选**接 `peak_pressure` |
 | **L2** | 「调哪个 / 次序 / 谁让位 / **每个字段用什么口径**」 | 场景清单加「字段 → 口径名」声明；`AdjustmentScheme` 带出口径映射 |
-| **L3** | 按口径名**求解目标值**（手上有现值 + 实测输入） | 加口径求解器注册表；`apply_scheme` 按字段取口径 |
+| **L3** | 按口径名**求解目标值**（手上有现值 + 实测输入） | 加口径求解器注册表；`build_adjusted_params` 按字段取口径 |
 | **配置** | 「这个场景这个字段用什么口径」= **业务知识** | `decide_adjustment.py` 场景清单 |
 
 **红线不变**：L2 仍**不读参数集**（不知道现值 ⇒ 算不出目标值）；
@@ -547,12 +547,12 @@ L3 不判断「该不该调」（那是 L2）；
 现在只有 `fill_ratio` 一个口径 ⇒ 建注册表 = 空架子。
 ⇒ **接口等第二个口径（`peak_ratio`）落地时再定型**（届时一并定「输入包」形态）。
 
-- 现有的 `resolve_fill_target`（`anchors.py`）**已经就是 `fill_ratio` 口径的求解器**
+- 现有的 `resolve_fill_target`（`consistent_params.py`）**已经就是 `fill_ratio` 口径的求解器**
   ⇒ 本批直接沿用，未重写。
 - 通用约定（**待定型**）：口径名 → 求解函数；求解函数返回 `Optional[目标值]`；
   **解不出 ⇒ `None` ⇒ 回落 L1 绝对值**（保证不退化）。
 - ⚠️ **2026-11-25 更新（15.1）**：**第二个口径已来** —— `step_down`
-  （`anchors.resolve_step_down`，递减步进）仍走**直接分支**（`apply_scheme` 内按字段取
+  （`consistent_params.resolve_step_down`，递减步进）仍走**直接分支**（`build_adjusted_params` 内按字段取
   口径名 ⇒ 匹配则调对应求解器）⇒ **注册表依旧没建**（两个口径时仍是空架子）。
   ⇒ 14.2 保持「等 `peak_ratio` 或第二个非派生量口径再定型」。
 
@@ -605,7 +605,7 @@ L3 不判断「该不该调」（那是 L2）；
 | **14.1** | **口径位换形**：`target_modes` 替换 `target_mode`（场景 + 计划两处）+ `fill_ratio` 迁移 + 删死代码 `uses_fill_ratio` + 口径名收进常量 | ✅ **已落地**（2026-11-24）—— pytest **236 passed**；**零行为变化**（`fill_ratio` 仍只作用于 `met_end_pos`，效果逐位等价） |
 | **14.2** | 口径求解器注册表 + 通用输入包 + 按字段遍历求解 | ⏸ **本批不做** —— 只有一个口径时是空架子 ⇒ 等 14.3 一起做（届时接口一次定型） |
 | **14.3** | `peak_ratio` 口径 + `peak_pressure` 进上下文 | ⏸ **挂起** —— 等 §12.5-① 的方向歧义解开（另一条候选路径见 `docs/qualified-tuning-boundary.md`：合格态经济性调机；两者不重合，取决于 Q12 R1 的选择） |
-| **15.1** | **合格态调机策略**（跨 §12 与 `docs/qualified-tuning-boundary.md`）：场景自带候选（`candidate_params`）+ **第二个口径 `step_down`**（递减步进）+ `apply_scheme` 逐字段按口径 + fail-fast 移到「L2 零候选」 | ✅ **已落地**（2026-11-25）—— pytest **242 passed**；⚠️ **注册表仍未建**（两个口径走直接分支）；⚠️ **步长 5% 待标定** |
+| **15.1** | **合格态调机策略**（跨 §12 与 `docs/qualified-tuning-boundary.md`）：场景自带候选（`candidate_params`）+ **第二个口径 `step_down`**（递减步进）+ `build_adjusted_params` 逐字段按口径 + fail-fast 移到「L2 零候选」 | ✅ **已落地**（2026-11-25）—— pytest **242 passed**；⚠️ **注册表仍未建**（两个口径走直接分支）；⚠️ **步长 5% 待标定** |
 
 **14.1 的实际改动面**（比 §12.1 预估的小）：
 
@@ -614,7 +614,7 @@ L3 不判断「该不该调」（那是 L2）；
 | `anchors.py` | 新增口径名常量 `FILL_RATIO_MODE`（**唯一出处**） |
 | `decide_direction.py` | `ScenarioStrategy.target_mode` → `target_modes`；删死代码 `uses_fill_ratio`；`AdjustmentPlan.target_mode` → `target_modes`；`build_plan` 带出**保留项**的口径；`to_trace` 字段名 |
 | `tuning_strategy.py` | `filling_first` 改 `target_modes={'met_end_pos': FILL_RATIO_MODE}`；其余 5 条不动 |
-| `integrate_params.py` | `apply_plan` 改为按字段取口径（`plan.target_modes.get(G1_AUTO_FIELD)`） |
+| `consistent_params.py` | `apply_plan` 改为按字段取口径（`plan.target_modes.get(G1_AUTO_FIELD)`） |
 | `tests/test_decide_direction_layer.py` | 2 处构造改新形态 + 1 处断言改新形态 |
 
 ⇒ **service 层零改动**（口径从场景策略直接读，L2 不算目标值）。

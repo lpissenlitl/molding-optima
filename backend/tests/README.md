@@ -20,7 +20,7 @@
 
 ---
 
-## 一、pytest 用例（`test_*.py`，25 个文件 / 247 个用例）
+## 一、pytest 用例（`test_*.py`，26 个文件 / 260 个用例）
 
 | 文件 | 用例 | 钉的是什么 |
 |---|---|---|
@@ -38,9 +38,10 @@
 | `test_fuzzy_temperature_domain.py` | 10 | 温度论域 |
 | `test_initialize_flat.py` | 9 | initialize 响应的 flat 契约（落库与响应同源、温度段位不错位） |
 | `test_initialize_over_limit_guard.py` | 10 | 初始化链路的越限守卫 |
-| `test_integrate_params_layer.py` | 17 | 参数整合层 |
+| `test_consistent_params_layer.py` | 17 | 应用调整方案层 |
 | `test_meter_pres_power_branch.py` | 4 | 熔胶压力的动力源分支（液压 / 电动） |
 | `test_optimize_smoke.py` | 29 | 调优调用链冒烟：schema 校验 / service 入口 / URL 路由 / 算法层契约 |
+| `test_param_precision.py` | 13 | 工艺参数精度（统一 2 位小数，不分档、不取整） |
 | `test_provided_smoke.py` | 7 | `optimize_from_provided` 成功路径的载荷结构 + 缺行程必拒 |
 | `test_qualified_flow.py` | 9 | 合格态（qualified）语义：丢弃缺陷、允许空缺陷 |
 | `test_qualified_optimize_path.py` | 4 | 合格态走 optimize 接口：**不短路**（§5.2 契约）+ 引擎零产出仍产出变更；对照非合格态仍被拒 |

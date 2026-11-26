@@ -4,6 +4,9 @@
 > 本文原为「待审阅的方案」，逐条拍板后已全部落地 —— 分层判定、目录归位、
 > 命名空间收口均已实施；**当前路径以下方「路径变更公告」的最终形态为准**。
 > 验收：`pytest backend` **302 passed**。
+>
+> **相关文档**：本轮新增的**工艺参数精度统一**（各设定工艺参数统一保留 2 位小数）走独立工作面
+> —— 方案见 `docs/param-precision-plan.md`（与本文的分层改造线互不覆盖）。
 
 ---
 
@@ -22,7 +25,7 @@
 | 1 | **L2 收成单入口**（批次 15.2）：**事实表取代上下文对象** —— `ScenarioContext` / `build_scenario_context` 退役，改 `collect_facts` 事实表（映射结构、**无字段清单、无补丁通道**）；入口 `build_adjustment_scheme` 一步到位（挑料 → 派生 → 匹配 → 裁决 → 回填） | `services/optimize_chain/decide_adjustment.py` |
 | 2 | **L2 两个模块合并为一个并改名**（**一个文件 = 一层**）：机制（怎么裁决）+ 规则（业务经验）+ 入口（怎么跑）同住一个文件 | `decide_direction.py` + `tuning_strategy.py` → **`decide_adjustment.py`** |
 | 3 | **L2 备料中阶层退役**（连带删 321 行）：旧 `_build_optimization_context` / `_infer_direction` / `_recommendations_to_adjustments` / `preview_optimization` 全部下线 | `services/condition.py` |
-| 4 | **合格态调机**（批次 15.1）：**不新建引擎、不新判据源** —— L2 新增 `qualified_efficiency` 场景（**自带候选** `candidate_params`）+ L3 新增 `step_down` 口径（递减步进，步长 5%）；fail-fast 从「L1 零产出」**移到「L2 零候选」**（对非合格态行为等价） | `decide_adjustment.py::SCENARIO_STRATEGIES` + `anchors.py::resolve_step_down` |
+| 4 | **合格态调机**（批次 15.1）：**不新建引擎、不新判据源** —— L2 新增 `qualified_efficiency` 场景（**自带候选** `candidate_params`）+ L3 新增 `step_down` 口径（递减步进，步长 5%）；fail-fast 从「L1 零产出」**移到「L2 零候选」**（对非合格态行为等价） | `decide_adjustment.py::SCENARIO_STRATEGIES` + `consistent_params.py::resolve_step_down` |
 | 5 | **实测输入归位到口径**（批次 15.3）：重量不再由 service 分别取给 L2 / L3，**底座统一** | `anchors.py::read_weights` |
 | 6 | **零变化项过滤下沉到算法层**：判定只在一个地方 —— `AlgorithmRecommendation.is_unchanged()` + 模块级 `filter_unchanged()`（三个引擎出口各调一次） | `algorithms/base.py` |
 | 7 | **缺陷码公共底座**：17 类中文名 → 英文码的译文表归 `algorithms/common/`（零外部依赖） | `algorithms/common/defect_codes.py` |
@@ -68,7 +71,7 @@ Q12 R2（步长 5% 待实测标定）/ R3（降过头的回退机制）/ R4（�
 | `algorithms/common/` | `field_contract` 字段契约机制 + `material_physics` 材料物理常量 | **真跨算法线公共** | **零外部依赖**（不 import 任何算法包 / ORM） |
 | `algorithms/fuzzy/` | `field_names` 命名翻译 + `device_limits` 查表与跨命名空间翻译 | **算法命名空间只在 fuzzy 内成立** | 只依赖 `common` |
 | `services/shared/` | `param_limits` 限值域 + `param_naming` 命名域 + `spec_extract` 提取机制 | **多链路共用**（初始化 + 优化） | **零算法层依赖**（`param_limits` / `param_naming` 均不 import `process.algorithms.*`；只有 `spec_extract` 引 spec 契约） |
-| `services/optimize_chain/` | `anchors` / `decide_adjustment` / `integrate_params` / `check_params` / `defect_selection` | **层编排与领域计算**，不是 AI 推理算法 | **5 个模块全部零算法层依赖** |
+| `services/optimize_chain/` | `anchors` / `decide_adjustment` / `consistent_params` / `check_params` / `defect_selection` | **层编排与领域计算**，不是 AI 推理算法 | **5 个模块全部零算法层依赖** |
 
 ⇒ `algorithms/` 根目录只剩 `base.py` ⇒ **看文件落在哪，就知道它是不是算法**。
 
@@ -128,7 +131,7 @@ expert 设备极限组 3 个别名 key、对外初始化接口缺 `drive_system`
 |---|---|
 | `algorithms/anchors.py` | `services/optimize_chain/anchors.py` |
 | `algorithms/decide_direction.py` | `services/optimize_chain/decide_adjustment.py`（2026-11-25 改名 + 并入 `tuning_strategy`） |
-| `algorithms/integrate_params.py` | `services/optimize_chain/integrate_params.py` |
+| `algorithms/integrate_params.py` | `services/optimize_chain/consistent_params.py` |
 | `algorithms/check_params.py` | `services/optimize_chain/check_params.py` |
 | `algorithms/tuning_strategy.py` | `services/optimize_chain/decide_adjustment.py`（阶段表 + 场景清单已并入，2026-11-25） |
 | `algorithms/defect_selection.py` | `services/optimize_chain/defect_selection.py` |
@@ -163,7 +166,7 @@ expert 设备极限组 3 个别名 key、对外初始化接口缺 `drive_system`
 | `engine._apply_device_bound` / `_apply_position_bound` | `engine._apply_declared_bound`（H1）/ `engine._apply_product_bound`（G7） |
 | `AdjustmentPlan` | `AdjustmentScheme`（`decide_adjustment.py`，2026-11-25） |
 | `build_plan` | `resolve_scheme`（`decide_adjustment.py`；**入口** = `build_adjustment_scheme`） |
-| `apply_plan` | `apply_scheme`（`integrate_params.py`） |
+| `apply_plan` | `build_adjusted_params`（`consistent_params.py`；曾用名 `apply_scheme`） |
 | `ScenarioContext` / `build_scenario_context` | **已删**（2026-11-25，批次 15.2）⇒ 改**事实表**（`decide_adjustment.py::collect_facts`：映射结构，无字段清单、无补丁通道） |
 | `decide_tuning`（曾用名，**未落地**） | `decide_adjustment`（`services/optimize_chain/decide_adjustment.py`） |
 
@@ -178,7 +181,7 @@ expert 设备极限组 3 个别名 key、对外初始化接口缺 `drive_system`
 | `_dev_refs/_verify_range_limits.py` / `_dev_refs/_verify_interval_limits.py` | **已删**（一次性等价性验证脚本，用完即弃、不入库） |
 
 **为什么这样归**：
-1. **调参链的 4 层**（L2 裁决 / L3 整合 / L4 校验 + 底座 `anchors` + 配套
+1. **调参链的 4 层**（L2 裁决 / L3 应用调整方案 / L4 校验 + 底座 `anchors` + 配套
    `defect_selection`）是**优化链路的编排与领域计算**，
    不是 AI 推理算法 ⇒ 移到 service 层 `services/optimize_chain/`
    （用户 2026-11-23 拍板）。判据：**不被任何算法线引用**，只被 service 层调用。
@@ -300,7 +303,7 @@ expert 离线 smoke 10/10 exit 0。
 
 | 链路 | 设定值类（设备安全红线） | 位置类（超注射行程） |
 |---|---|---|
-| 优化 | 预处理层（``guard_setting_limit``，判**入参**基线） | L4（``check_params.validate``，判**产出**） |
+| 优化 | 预处理层（``guard_setting_limit``，判**入参**基线） | L4（``check_params.judge_param_validity``，判**产出**） |
 | 初始化 | **推理后立刻判初值**（``_guard_initial_params``） | **推理后立刻判初值**（``_guard_initial_params``） |
 
 - **入口覆盖**：``initialize_from_masterdata`` / ``initialize_from_provided``；
@@ -499,7 +502,7 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 | **预处理层** | 三维上下文契约校验 + 缺陷选取（收敛成 1 条）+ 基线越限检查 | `parameter_optimize.py` L1430-1446 |
 | **L1 推理** | 调引擎出**平级**建议（多条候选，不分主次） | L1448-1474 |
 | **L2 裁决** | 结合调机场景决定用哪几条、按什么次序、谁让位 | L1476-1504 |
-| **L3 整合** | 物理换算 + 锚点传导 + 联动调整 | L1506-1525 |
+| **L3 应用调整方案** | 物理换算 + 锚点传导 + 联动调整 | L1506-1525 |
 | **L4 校验** | **校验所有参数**（产出是否超限、差值越限、工艺窗口、锚点自检）—— **「产出是否超限」由 L4 统一判**；**基线超限（设定值类）**属预处理层入参校验 | L1531-1538 |
 | **出口** | 量化 + 载荷组装 + 返回 —— **不是一层** | L1527-1529（量化）/ L1540-1558 |
 | **守卫** | 横切关注点：设定值越限 / fail-fast / 位置类超行程（**阶段 1b：判定归 L4**） | L1441 / L1463 / ~~L1542~~（已挪进 L4） |
@@ -558,7 +561,7 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 | 约束 | 怎么查 | 状态（2026-11-23） |
 |---|---|---|
 | L3 段内**不含任何判定逻辑** | `apply_plan` 内部完成判定 | ✅ |
-| service 层那段**只读 `integrated.landing_blocked`**、**不读 `plan`** | 判定信息完全来自 L3 | ✅ |
+| service 层那段**只读 `adjusted_params.landing_blocked`**、**不读 `plan`** | 判定信息完全来自 L3 | ✅ |
 | service 层**不决定「要不要继续」** | L3 已经决定了（`landing_blocked` 非空即「继续不了」） | ✅ |
 | service 层那段**不做业务决策**，只做「结论 → 错误码 + 文案」 | 与 `OptimizeDataValidator` → ValueError → BizException 同构 | ✅ |
 
@@ -596,8 +599,8 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 | 守卫 | 读什么 | 判定 | 归属 |
 |---|---|---|---|
 | `guard_setting_limit`（L1441） | **基线**数值（转 algo params） | 只读产出 | ✔ **预处理层**（入参校验）—— 超限即 400，**不进入 L1-L4**（口径 #3） |
-| `guard_position_over_stroke`（~~L1549~~ 已删） | `integrated.values`（**产出**） | 只读产出 | ⚠️ 原判「✔ 编排层」**已撤回**（2026-11-23）⇒ **全部归 L4**（产出超限的唯一判定点）⇒ 阶段 1b **删掉编排层这道** |
-| ~~`_guard_zero_landing`~~ ⇒ 现**内联在主流程**（L1516-1525） | ~~`plan.selection.kept` + `integrated.values`~~ ⇒ 现只读 `integrated.landing_blocked` | ~~读决策结构~~ | ❌ 跨层 ⇒ 阶段 0 **已下沉 L3** |
+| `guard_position_over_stroke`（~~L1549~~ 已删） | `adjusted_params.values`（**产出**） | 只读产出 | ⚠️ 原判「✔ 编排层」**已撤回**（2026-11-23）⇒ **全部归 L4**（产出超限的唯一判定点）⇒ 阶段 1b **删掉编排层这道** |
+| ~~`_guard_zero_landing`~~ ⇒ 现**内联在主流程**（L1516-1525） | ~~`plan.selection.kept` + `integrated.values`~~ ⇒ 现只读 `adjusted_params.landing_blocked` | ~~读决策结构~~ | ❌ 跨层 ⇒ 阶段 0 **已下沉 L3** |
 
 ⇒ **原结论「位置类超行程不属于 L3」已撤回**（见下方小节）⇒ 现归为 **阶段 1b**：**超限判定归 L4**（用户口径）+ **L3 求解时避开超限**（约束，不是校验）+ **编排层那道守卫删除**。
 
@@ -641,7 +644,7 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 
 #### 附带发现（仍成立）
 
-位置类超行程同时覆盖「**基线本来就超**」与「**本轮推过头**」，但只看 `integrated.values` ⇒ **无法区分是哪一种** ⇒ 用户看到的文案是笼统的。
+位置类超行程同时覆盖「**基线本来就超**」与「**本轮推过头**」，但只看 `adjusted_params.values` ⇒ **无法区分是哪一种** ⇒ 用户看到的文案是笼统的。
 ⇒ 移到 L4 后**问题仍在**（L4 也只看产出值）⇒ 要区分就得**同时拿到基线值** ⇒ 见 §七 **Q10**（阻断语义）。
 
 ---
@@ -661,17 +664,17 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 | — | 阶段进度留痕 | — | `stage_progress.to_trace()`（决策层内部） | L2 |
 | 6 | 结合调机场景决定用哪个方案 | — | `build_adjustment_scheme` → `collect_candidates` + `resolve_scheme` | L2 裁决 |
 | — | 裁决状态回填（就地） | — | `_apply_decision_status`（决策层内部） | L2 |
-| 7 | 生成调整后参数 + 联动调整 | L1410 | `apply_scheme`（`services.optimize_chain.integrate_params`） | L3 |
+| 7 | 生成调整后参数 + 联动调整 | L1410 | `build_adjusted_params`（`services.optimize_chain.consistent_params`） | L3 |
 | — | 位置类超行程 | ~~L1549-1554~~（**已删**） | ~~`guard_position_over_stroke`~~ ⇒ 改为 L4 `detect_position_violations` | 守卫 —— **阶段 1b：判定归 L4**（2026-11-23 已实施） |
-| — | 差值越限 | L1494-1498（`validate` 调用） | `RANGE_CHECKS` + `resolve_range_limits`（**已接参照系**，2026-11-23） | L4 校验（阶段 3a ✅） |
-| 8 | 零落地守卫 | L1478-1487 | **内联在主流程**（读 `integrated.landing_blocked` ⇒ 直接抛 `BizException`；判定在 `integrate_params.apply_plan` 内部） | **L3 自检**（阶段 0，2026-11-23 已实施） |
-| 9 | 校验：越界 | L1494-1500 | `validate` | L4 校验 |
-| — | 出口定稿：量化 | L1491 | `_quantize_numeric_fields` | 出口（**量化必须在前** —— L4 判的是最终产出） |
-| — | 越限拒不拒 + 载荷组装 + 返回 | L1504-1521 | `format_unfit_param_message` + `_build_suggestion_payload` | 出口 |
+| — | 差值越限 | L1494-1498（`judge_param_validity` 调用） | `RANGE_CHECKS` + `resolve_range_limits`（**已接参照系**，2026-11-23） | L4 校验（阶段 3a ✅） |
+| 8 | 零落地守卫 | L1478-1487 | **内联在主流程**（读 `adjusted_params.landing_blocked` ⇒ 直接抛 `BizException`；判定在 `consistent_params.build_adjusted_params` 内部） | **L3 自检**（阶段 0，2026-11-23 已实施） |
+| 9 | 校验：越界 | L1494-1500 | `judge_param_validity` | L4 校验 |
+| — | 第4层 · 规范化：量化 | L1405-1409 | `quantize_params`（`services/shared/param_precision.py`） | 第4层环节（**规范化在判定之前** —— 判的是最终产出） |
+| — | 越限拒不拒 + 载荷组装 + 返回 | L1420-1439 | `format_unfit_param_message` + `_build_suggestion_payload` | 第4层环节（拒不拒）+ 出口（载荷组装与返回） |
 
 ### 第 8 段详解：零落地守卫
 
-**代码**：`parameter_optimize.py` L1478-1487 → **内联在主流程**（`if integrated.landing_blocked:` ⇒ 直接抛 `BizException`）；判定在 `integrate_params.apply_plan` 内部（L3 自检）
+**代码**：`parameter_optimize.py` L1478-1487 → **内联在主流程**（`if adjusted_params.landing_blocked:` ⇒ 直接抛 `BizException`）；判定在 `consistent_params.build_adjusted_params` 内部（L3 自检）
 
 ⇒ ⚠️ **形态说明（2026-11-23）**：判定下沉前它叫 `_guard_zero_landing` —— 当时它**自己判**（读 `plan.selection.kept` + 比对数值）⇒ 叫「守卫」名副其实。判定下沉后它**什么都不判**，只「读 L3 结论 → 抛异常」⇒ 先改名 `_raise_if_landing_blocked`，**再直接内联成 `if`** ⇒ 主流程里一眼看到「一个值都没变 ⇒ 中止」，不再隔着一个黑盒函数。
 
@@ -679,7 +682,7 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 
 第 2 层裁决说「本轮要调 A 和 B」，第 3 层整合时**两条都被打回**：
 
-| 被打回的方式 | 机制（`integrate_params`） | 后果 |
+| 被打回的方式 | 机制（`consistent_params`） | 后果 |
 |---|---|---|
 | **让位回退** | `FREEDOM_OVERRIDES` —— 某些量让位给另一些量（如保压压力让位给保压速度） | 被让位的直接改动**不生效**，值回退为当前值 |
 | **硬约束未处理** | G2 回抽链（各段熔胶位置必须严格递增）等硬约束 | 直接改动的量**被回退**，不生效 |
@@ -708,11 +711,11 @@ _create_new_round(baseline) ⇒ 新轮次参数 == 父轮参数
 本轮调整无法落地（让位回退：inj_pres_1→inj_spd_1；硬约束未处理：G2 回抽链：…）
 ```
 
-文案素材取自 `IntegratedParams.superseded_fields`（让位回退）与 `IntegratedParams.unresolved`（硬约束未处理），由 `_zero_landing_detail`（L706-726）拼。
+文案素材取自 `ConsistentParams.superseded_fields`（让位回退）与 `ConsistentParams.unresolved`（硬约束未处理），由 `_zero_landing_detail`（L706-726）拼。
 
 #### 触发条件（两个都要满足）
 
-**【已下沉到 L3】** 判定现在在 `integrate_params.apply_plan` 内部（L3 自检）：
+**【已下沉到 L3】** 判定现在在 `consistent_params.build_adjusted_params` 内部（L3 自检）：
 
 ```python
 if not plan.kept:                                  return None   # ① 第2层没保留任何候选 → 不归它管
@@ -723,7 +726,7 @@ return tuple(plan.kept)   # ③ 说好了要调却一个数都没动 → 落地�
 编排层（service）现在**只读结论**：
 
 ```python
-if not integrated.landing_blocked:
+if not adjusted_params.landing_blocked:
     return
 raise BizException(ERROR_OPERATION_FAILED, '本轮调整无法落地（%s）' % detail)
 ```
@@ -734,18 +737,18 @@ raise BizException(ERROR_OPERATION_FAILED, '本轮调整无法落地（%s）' % 
 
 | | 参照系 | 举例 |
 |---|---|---|
-| 第 4 层 `validate()` | **参数自身的物理/工艺约束** | 「保压时间 3.5s 落经验区间（2-8s）之外」—— 跟有没有说要调它无关 |
+| 第 4 层 `judge_param_validity()` | **参数自身的物理/工艺约束** | 「保压时间 3.5s 落经验区间（2-8s）之外」—— 跟有没有说要调它无关 |
 | 零落地守卫 | **上游的产出**（L2 说要调 ↔ L3 实际调成） | 「说要调 inj_spd_1，整合后它还是 50」—— 参数本身完全正常，是**层与层对不上** |
 
 ⇒ 前者要「参数 ↔ 参照系」，后者要「L2 产出 ↔ L3 产出」，**合并不了**。
 
 #### 归属判断：它本来就属于第 3 层
 
-判据是「L3 的产出（`integrated.values`）vs L3 的入参（`baseline` / `plan`）」⇒ 参照系完全落在第 3 层内。
+判据是「L3 的产出（`adjusted_params.values`）vs L3 的入参（`baseline` / `plan`）」⇒ 参照系完全落在第 3 层内。
 
-它现在看着「单独列出来有点奇怪」，是因为**被放在了编排层**（原 L1558），而它的判定**不需要编排层提供任何额外信息** —— `apply_plan(baseline, plan, ...)` 的入参本来就同时带着这两样。
+它现在看着「单独列出来有点奇怪」，是因为**被放在了编排层**（原 L1558），而它的判定**不需要编排层提供任何额外信息** —— `build_adjusted_params(baseline, scheme, ...)` 的入参本来就同时带着这两样。
 
-⇒ 正确形态是：**L3 自己判 ⇒ 在 `IntegratedParams` 上留自检结论 ⇒ service 层只负责翻译成业务异常**（见 §五 阶段 0）—— **已落地（2026-11-23）**。
+⇒ 正确形态是：**L3 自己判 ⇒ 在 `ConsistentParams` 上留自检结论 ⇒ service 层只负责翻译成业务异常**（见 §五 阶段 0）—— **已落地（2026-11-23）**。
 
 #### 它「不管」的那一种形态（重要）
 
@@ -762,12 +765,12 @@ raise BizException(ERROR_OPERATION_FAILED, '本轮调整无法落地（%s）' % 
 
 | 事实 | 位置 |
 |---|---|
-| `integrate_params` 有**两个**公开整合函数：`integrate(values, previous)`（参数集自洽）与 `apply_scheme(baseline, scheme, previous, feedback=, mold_info=)`（计划落地） | `integrate_params.py` L451 / L512 |
-| `apply_scheme` **只被优化链路调用**；初始化链路走 `integrate(flat)` | `parameter_optimize.py` L1410 / `parameter_initialize.py` |
-| `IntegratedParams` 携带 `values` / `direct_fields` / `derived_fields` / `superseded_fields` / `conflicts` / `unresolved` / `landed` / `fill_target` | `integrate_params.py` L337-359 |
-| ⚠️ `IntegratedParams.touched` 判的是「联动 / 让位 / 回退 / 检出冲突」，**不含 `direct_fields`** ⇒ 它为 True **不代表值变了** | `integrate_params.py` L361-368 |
-| `diff_numeric_fields(previous, current)` 在同文件，是「值有没有变」的判据 | `integrate_params.py` L411 |
-| `check_params.validate(params, limits=None, windows=None)` —— **`limits` 缺省即不做差值越限、`windows` 缺省即不做工艺窗口**，锚点自检永远跑 | `check_params.py` L385-416 |
+| `consistent_params` 有**两个**公开整合函数：`build_consistent_params(values, previous)`（参数集自洽）与 `build_adjusted_params(baseline, scheme, previous, feedback=, mold_info=)`（计划落地） | `consistent_params.py` L451 / L512 |
+| `build_adjusted_params` **只被优化链路调用**；初始化链路走 `build_consistent_params(flat)` | `parameter_optimize.py` L1410 / `parameter_initialize.py` |
+| `ConsistentParams` 携带 `values` / `direct_fields` / `derived_fields` / `superseded_fields` / `conflicts` / `unresolved` / `landed` / `fill_target` | `consistent_params.py` L337-359 |
+| ⚠️ `ConsistentParams.touched` 判的是「联动 / 让位 / 回退 / 检出冲突」，**不含 `direct_fields`** ⇒ 它为 True **不代表值变了** | `consistent_params.py` L361-368 |
+| `diff_numeric_fields(previous, current)` 在同文件，是「值有没有变」的判据 | `consistent_params.py` L411 |
+| `check_params.judge_param_validity(params, limits=None, windows=None)` —— **`limits` 缺省即不做差值越限、`windows` 缺省即不做工艺窗口**，锚点自检永远跑 | `check_params.py` L385-416 |
 | `RANGE_CHECKS` / `WINDOW_CONSTRAINED_FIELDS` 已定义，但**生产代码 0 处传入参照系** ⇒ 这两类检查从未在生产链路启用 | `check_params.py` L82 / L171 |
 | 传入参照系的**只有测试**（手写字典） | `tests/test_check_params_layer.py` L139 / L160 |
 | `parameter_initialize.py` **没有**零落地守卫 | 已 grep 确认（无 `landing_blocked` / `零落地` / `diff_numeric_fields`） |
@@ -791,8 +794,8 @@ L1 推理   组装上下文 → 调引擎 → 汇总选优 → 规范化（业�
    ↓
 L2 裁决   读策略表（备料）→ 场景匹配 → 候选准入 → 裁决 → 状态回填
    ↓
-L3 整合   物理换算 → 锚点传导 → 联动调整 → 自检（落不了地 ⇒ 报错）
-         ▸〔阶段 1b〕求解时避开设备能力约束（行程上限 / 物理下限）⇒ 能化解则化解
+L3 应用调整方案   物理换算 → 锚点传导 → 联动调整 → 自检（落不了地 ⇒ 报错）
+                  ▸〔阶段 1b〕求解时避开设备能力约束（行程上限 / 物理下限）⇒ 能化解则化解
    ↓
 L4 校验   参数合法性 —— **产出超限的判定在此**（差值越限 / 位置类超行程 / 工艺窗口 / 锚点自检）
          （基线超限已在预处理层拒了 ⇒ 这里报出来的必然是「本轮推过头」）
@@ -841,17 +844,19 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 - **「改成多少」在 L3 算** —— L2 只给「调哪个 + 什么口径」⇒ `MEL` 这类派生量的物理换算（标 → 计量位置）在这里做，它手上有旧值（`previous`）⇒ 换算得出。
 - L3 放在出口之前 ⇒ **落库值与响应值同源**（响应体就是这份 dict）。
 
-**L4（校验参数）的边界**：
+**L4（参数合理性）的边界** —— 编排层的第4层环节 = **规范化 → 判定 → 处置**：
 
-- **产出是否超限只在这里判**（超限判定的唯一落点）—— 判据集 = 整合后的**最终产出**（落库 / 响应的同一份值）⇒「基线本来就超」与「本轮推过头」都体现在这份值上，**无需分开判**。
+- **规范化在这一步**（按**统一 2 位小数**量化：机台设定支持小数 ⇒ 不分档、不取整；口径见 `services/shared/param_precision.py`）⇒ 落库 / 响应 / 校验判据同源；✅ 规范化**不改物理量**（只规第 3 位及以后的小数）⇒ 第3层的目标值与最终落库值一致。
+- **产出是否超限只在「判定」这一步判**（超限判定的唯一落点）—— 判据集 = 规范化后的**最终产出**（落库 / 响应的同一份值）⇒「基线本来就超」与「本轮推过头」都体现在这份值上，**无需分开判**。
 - 参照系（机台实测注射行程）由**设备**给 ⇒ **缺行程即不判**（缺数据不等于参数不合理）。
 - 基线位置类超行程是**常态**（实测 `MEL`/`IL0`/`ML0` 真实值 **122~758** vs 行程 **200**）⇒ 不能当入参拒。
-- 出口参数统一量化（最多 2 位小数）⇒ 落库与响应同源；**建议文案里的值不量化**（`applied_value` 取未量化的 `integrated.values`，`recommended_value` 取算法原始推荐值）⇒ 与前端 `appliedText` 的 1e-9 比较**同口径**（两边都不量化）⇒ 不误判。
+- **建议文案里的推荐值不量化**（`recommended_value` 取算法原始推荐值）⇒ 而 `applied_value` 取**量化后的落地值**（= 实际落库值）⇒ 两者通常相等（只差浮点噪声）⇒ 前端「实际落地 X」提示**变少**。
+- **「判定」在第4层模块、其余两步在编排层** —— `check_params.py` 保持只读（只识别不改值、只报不阻断）。
 
 **出口的边界**：
 
 - 位置类超行程 = 产出不可落地 ⇒ 检出即**拒绝本轮优化**（不回退旧值、不剔建议）：这个产品在这台机上做不出来 ⇒ 用户改不了 ⇒ 出路只有换机（文案由守卫专区统一出 ⇒ 与初始化链路逐字一致）。
-- 出口只**读结论 + 决定拒不拒**（判定在 L4）。
+- 出口只**组装载荷 + 返回**（判结论与拒不拒都在第4层环节）。
 
 ---
 
@@ -865,20 +870,20 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 
 **为什么它能下沉**（已核实，非推测）：
 
-- `apply_plan(baseline, plan, previous=...)` 的入参**本来就同时有 `baseline` 和 `plan`** ⇒ L3 自己就能判「说要调却没调成」
-- `IntegratedParams` 已带 `superseded_fields` / `unresolved` / `conflicts` ⇒ `_zero_landing_detail` 要的素材一样不缺
-- `diff_numeric_fields` 与 `apply_plan` **同文件** ⇒ 不新增依赖
-- `apply_plan` **只被优化链路调用**（初始化走 `integrate`）⇒ 本阶段**不影响初始化链路**
+- `build_adjusted_params(baseline, scheme, previous=...)` 的入参**本来就同时有 `baseline` 和 `scheme`** ⇒ L3 自己就能判「说要调却没调成」
+- `ConsistentParams` 已带 `superseded_fields` / `unresolved` / `conflicts` ⇒ `_zero_landing_detail` 要的素材一样不缺
+- `diff_numeric_fields` 与 `build_adjusted_params` **同文件** ⇒ 不新增依赖
+- `build_adjusted_params` **只被优化链路调用**（初始化走 `build_consistent_params`）⇒ 本阶段**不影响初始化链路**
 
 **⚠️ 新查到的事实（决定了形态）**：
 
-`integrate_params.py` 目前 **0 个 `raise`**；`decide_direction.py`（L2）同样 **0 个 `raise`**。
+`consistent_params.py` 目前 **0 个 `raise`**；`decide_direction.py`（L2）同样 **0 个 `raise`**。
 ⇒ **算法层既有风格是「纯计算 + 留痕，不抛异常」** —— 问题用 `unresolved` / `conflicts` / `superseded_fields` 表达，而不是抛。
-⇒ 所以下沉后的形态**不是**在 `apply_plan` 里抛异常，而是：
+⇒ 所以下沉后的形态**不是**在 `build_adjusted_params` 里抛异常，而是：
 
 | 层 | 职责 |
 |---|---|
-| **L3（`apply_plan`）** | 内部判定「有保留项但值无变化」⇒ 在 `IntegratedParams` 上置一个**自检结论字段**（如 `landing_blocked: Optional[str]`，装人话说明）。**判定逻辑 100% 在 L3** |
+| **L3（`build_adjusted_params`）** | 内部判定「有保留项但值无变化」⇒ 在 `ConsistentParams` 上置一个**自检结论字段**（如 `landing_blocked: Optional[str]`，装人话说明）。**判定逻辑 100% 在 L3** |
 | **service 层** | 看到该字段 ⇒ 抛 `BizException(ERROR_OPERATION_FAILED, '本轮调整无法落地（…）')`。**只做异常翻译，不再读 `plan`** |
 
 ⇒ 这与项目既有模式同构：`OptimizeDataValidator.validate` 抛 `ValueError` → service 层 `_validate_optimize_inputs` 转 `BizException`（`parameter_optimize.py` L1050-1078）。
@@ -887,7 +892,7 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 
 | 文件 | 改动 | 状态 |
 |---|---|---|
-| `backend/process/algorithms/integrate_params.py` | `IntegratedParams` 增加自检结论字段；`apply_plan` 内部做判定并填充该字段（**不抛异常**） | ✅ 已做 |
+| `backend/process/services/optimize_chain/consistent_params.py` | `ConsistentParams` 增加自检结论字段；`build_adjusted_params` 内部做判定并填充该字段（**不抛异常**） | ✅ 已做 |
 | `backend/process/services/parameter_optimize.py` | 原 L1558 改为「读 L3 自检结论 → 转 `BizException`」；原 `_guard_zero_landing` 的判定部分迁入 L3，**文案拼接留在 service 层**（service 才知道「本轮调整无法落地」这句面向用户的话）；判定下沉后先改名 `_raise_if_landing_blocked`，**2026-11-23 再内联成主流程里的 `if`**（不再隔黑盒函数） | ✅ 已做 |
 
 **验收标准（可检验）**：下沉后 `_infer_kernel` **不再用 `plan` 做判定** —— 判定信息全部来自 L3 的自检结论。
@@ -905,13 +910,13 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 
 ⚠️ **残留一处（非判定）**：`_infer_kernel` 里还有 `_apply_decision_status(algorithm_recommendations, plan.selection)` —— 它是「把 L2 的裁决状态标注回建议列表」（L2 产出 → 建议载荷的搬运），**不是判定** ⇒ 保留现状，属另一个议题。
 
-⚠️ **但要诚实标注一点**：`StrategyDecision`（`decide_adjustment.py`）的留痕字段是 `kept` / `kept_reasons` / `yielded` / `deferred` / `order` / `scenario_code` —— **没有「一条都没保留」这种状态的显式留痕**（`unresolved` 是 L3 `IntegratedParams` 的字段，不是 L2 的）。
+⚠️ **但要诚实标注一点**：`StrategyDecision`（`decide_adjustment.py`）的留痕字段是 `kept` / `kept_reasons` / `yielded` / `deferred` / `order` / `scenario_code` —— **没有「一条都没保留」这种状态的显式留痕**（`unresolved` 是 L3 `ConsistentParams` 的字段，不是 L2 的）。
 ⇒ 也就是说：「L2 什么都没保留」这个状态目前**只有 `kept` 为空这一个事实**，没有配套的「为什么」留痕。
 ⇒ 是否要把这个状态也显式化，见 §七 **Q7**。
 
 **⚠️ 实现注意**：
 
-- **不能用 `IntegratedParams.touched`**（不含 `direct_fields`，为 True 不代表值变了）⇒ 必须用 `diff_numeric_fields(baseline, values)`
+- **不能用 `ConsistentParams.touched`**（不含 `direct_fields`，为 True 不代表值变了）⇒ 必须用 `diff_numeric_fields(baseline, values)`
 - 错误文案要保持现状口径：「本轮调整无法落地（让位回退：…；硬约束未处理：…）」
 
 **实施落地形态（2026-11-23）与设计稿的偏差**：
@@ -935,20 +940,20 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 
 ### 阶段 1：拆分当前第 9 段（L4 校验 / 出口）—— ✅ **已收口（2026-11-23）**
 
-**目标**：L4 只留「参数合法性」；量化与载荷组装归「出口」。
+**目标**：L4 只留「参数合法性」；量化与载荷组装归「出口」。（**2026-11-25 调整**：量化的归属改为**第4层环节的「规范化」**，只有载荷组装留在出口；**同日再调整**：量化**口径**由「按字段分档」反转为「统一 2 位小数」，归属不变）
 
 **实施结果**：
 
 | 块 | 行号 | 内容 |
 |---|---|---|
-| 出口定稿（量化） | L1527-1529 | `_quantize_numeric_fields` |
+| 出口定稿（量化） | L1527-1529 | `quantize_params`（**2026-11-25 已从 `_quantize_numeric_fields` 迁到 `services/shared/param_precision.py`**；归属同期由「出口」改为**第4层环节的「规范化」**；**口径同期由「按字段分档」反转为「统一 2 位小数」**） |
 | L4 校验 | L1531-1538 | `validate` + 结论（**只剩校验**） |
 | 出口 | L1540-1558 | 拒不拒 + `_build_suggestion_payload` + 返回 |
 
-**⚠️ 关键约束（与阶段 1b 耦合，改动时必须知道）**：**量化必须在 L4 之前**。
+**⚠️ 关键约束（与阶段 1b 耦合，改动时必须知道）**：**量化必须在 L4 判定之前**。
 
 阶段 1b 的口径是「L4 判据集 = **最终产出**（落库/响应的同一份值）」⇒ 若 L4 改判**未量化**的值，边界值（200.004）会重新被误拒 ⇒ **阶段 1b 消除的假阳性会回来**。
-⇒ 所以「量化归出口」指的是**归属**（它是出口的定稿步骤），**位置上**必须在 L4 前。
+⇒ 所以「量化归第4层环节」指的是**归属**（它是该环节的规范化步骤），**位置上**必须在判定前。
 
 **行为变化**：**无**（纯结构调整；量化位置未动，校验逻辑未动）。
 
@@ -1020,11 +1025,11 @@ RANGE_CHECKS = (
 
 | 已有机制 | 位置 | 对本场景的意义 |
 |---|---|---|
-| `MEL` 是**派生量**（`MEL = ML_N + DDAM`）；算法说「调 MEL」时先落成计量位置（决策量），MEL 再由它算出 | `anchors.py` L153-162（`apply_mel_targets`） | 「MEL 不能独立调」L3 已经知道 |
-| `vps_pos` = 回抽链起点下界（`G2_VPS_FIELD`） | `anchors.py` L44-45 | vps_pos 与行程的关系 L3 已有 |
-| 注射行程 = `ML_N − VPTL` | `integrate_params.py` L112 | 行程是**派生量** |
-| 目标反推：目标行程 = 当前行程 × (目标重量/实测重量)；`ML_N` 目标 = `VPTL` + 目标行程 | `anchors.py` L236-242（`FillTarget`） | 「按目标反推落点」的机制已有 |
-| G2 回抽链硬约束（严格递增 + 首段 > `vps_pos`） | `anchors.py` L238-252 | 位置类参数之间既有约束的处理方式可参照 |
+| `MEL` 是**派生量**（`MEL = ML_N + DDAM`）；算法说「调 MEL」时先落成计量位置（决策量），MEL 再由它算出 | `consistent_params.py` L399-442（`apply_mel_targets`） | 「MEL 不能独立调」L3 已经知道 |
+| `vps_pos` = 回抽链起点下界（`G2_VPS_FIELD`） | `anchors.py` L56 | vps_pos 与行程的关系 L3 已有 |
+| 注射行程 = `ML_N − VPTL` | `consistent_params.py` L529 | 行程是**派生量** |
+| 目标反推：目标行程 = 当前行程 × (目标重量/实测重量)；`ML_N` 目标 = `VPTL` + 目标行程 | `consistent_params.py` L446-471（`FillTarget`） | 「按目标反推落点」的机制已有 |
+| G2 回抽链硬约束（严格递增 + 首段 > `vps_pos`） | `anchors.py` L190-221（`find_chain_break`） | 位置类参数之间既有约束的处理方式可参照 |
 
 ⇒ **缺的只有一件事**：「设备行程上限 / 位置类物理下限」**没有作为约束接进求解**。
 
@@ -1037,12 +1042,12 @@ RANGE_CHECKS = (
   ├─ 设定值类越限（设备红线）⇒ 400        ✔ 已在位
   └─ 位置类超行程（基线）⇒ **不设**（基线位置超行程是常态 ⇒ 误拒）
 
-L3 整合（求解时避开设备能力约束）           ▸ 待办
+L3 应用调整方案（求解时避开设备能力约束）   ▸ 待办
   ├─ 输入新增：位置类上限字典 + 位置类物理下限（常量 10）
   ├─ 求解时：若落点会超出设备能力 ⇒ 尝试用既有联动机制化解
   │    （例：MEL 会超行程 ⇒ 调小 vps_pos 把 ML_N 目标拉回来，MEL 随之落在能力内）
   ├─ 化解成功 ⇒ 产出落在设备能力内，继续往下
-  └─ 化解不了 ⇒ 在 IntegratedParams 留结论，交出口呈现
+  └─ 化解不了 ⇒ 在 ConsistentParams 留结论，交出口呈现
 
 L4 校验（**所有参数的合法性都归这里**）
   ├─ 锚点自检 ✔ 已跑
@@ -1070,7 +1075,7 @@ L4 校验（**所有参数的合法性都归这里**）
 | 文件 | 改动 |
 |---|---|
 | `backend/process/algorithms/fuzzy/specs.py` | 新增位置类**物理下限**常量表（**常量 10**，已拍板）；与 `POSITION_DOMAIN_FIELDS`（上限来源）同层，但**语义分开**（档位下界 ≠ 物理下限） |
-| `backend/process/algorithms/integrate_params.py` | `apply_plan` 新增可选入参 `position_limits` / `position_floors`；求解时做设备能力约束与化解；化解不了 ⇒ 在 `IntegratedParams` 留结论（沿用阶段 0 的「留痕不抛异常」风格） |
+| `backend/process/services/optimize_chain/consistent_params.py` | `build_adjusted_params` 新增可选入参 `position_limits` / `position_floors`；求解时做设备能力约束与化解；化解不了 ⇒ 在 `ConsistentParams` 留结论（沿用阶段 0 的「留痕不抛异常」风格） |
 
 **⚠️ 编排层那道守卫怎么处理 —— 全部归 L4（2026-11-23 已实施）**：
 
@@ -1079,7 +1084,7 @@ L4 校验（**所有参数的合法性都归这里**）
 | | 之前 | 现在 |
 |---|---|---|
 | **判据在哪** | 编排层 `guard_position_over_stroke` | **L4** `check_params.detect_position_violations` |
-| **判什么** | `integrated.values`（**未量化**） | **最终产出** `new_parameter_dict`（量化后 = 落库/响应的同一份） |
+| **判什么** | `adjusted_params.values`（**未量化**） | **最终产出** `new_parameter_dict`（量化后 = 落库/响应的同一份） |
 | **拒不拒** | 守卫直接抛 | **出口读 L4 结论**再抛（严格度策略，Q10） |
 | **文案** | 守卫内组装 | `format_position_over_stroke_message`（**单一文案源**，与初始化链路逐字一致） |
 
@@ -1096,7 +1101,7 @@ L4 校验（**所有参数的合法性都归这里**）
 
 | 环节 | 依据 |
 |---|---|
-| 注射行程 = `ML_N − VPTL` | `integrate_params.py` L112 |
+| 注射行程 = `ML_N − VPTL` | `consistent_params.py` L112 |
 | 目标反推：`ML_N` 目标 = `VPTL` + 目标行程 | `anchors.py` L240 |
 | ⇒ **`VPTL`（`vps_pos`）变小 ⇒ `ML_N` 目标变小 ⇒ `MEL = ML_N + DDAM` 变小 ⇒ 不再超行程** | 三式串起来 |
 | `vps_pos` 还有 G2 约束（`met_pos_1 > vps_pos`）⇒ 调**小**它只会让该约束**更容易**满足（不冲突） | `anchors.py` L248-249 |
@@ -1250,7 +1255,7 @@ L4 校验（**所有参数的合法性都归这里**）
 
 | 事实 | 影响 |
 |---|---|
-| `validate(limits=...)` 要的是 **`range_id` → 限值**（如 `{'injection_stroke': 200.0}`） | **不能**把 `resolve_position_limits` 的产物直接喂进去 —— 它是**位置类参数名/族 → 上限**（`{'IL': 200.0}`）⇒ **两者形状不同** |
+| `judge_param_validity(limits=...)` 要的是 **`range_id` → 限值**（如 `{'injection_stroke': 200.0}`） | **不能**把 `resolve_position_limits` 的产物直接喂进去 —— 它是**位置类参数名/族 → 上限**（`{'IL': 200.0}`）⇒ **两者形状不同** |
 | `POSITION_DOMAIN_FIELDS` 的四个 key（IL / ML / MEL / VPTL）**全指向同一个设备字段** `max_injection_stroke` | ⇒ 行程上限**就一个数** ⇒ 差值口径与单参数口径**同源**，不会各说各话 |
 | `RANGE_CHECKS` 现有**只剩一条** `injection_stroke`（差值口径：`met_pos_{last} − vps_pos`）；`meter_end_position` 已在阶段 1b 移除（与单参数判定重复） | ⇒ 差值口径与单参数口径**不重叠**，两个都保留 |
 
@@ -1282,16 +1287,16 @@ L4 校验（**所有参数的合法性都归这里**）
 
 **附：按 §二 的「呈现在出口」，L4 还有一个独立缺口**
 
-L4 **已经判了**（`validate` 返回 `ParamCheckReport`，含差值越限 / 工艺窗口 / 锚点自检），但结论**只进了日志**：
+L4 **已经判了**（`judge_param_validity` 返回 `ParamCheckReport`，含差值越限 / 工艺窗口 / 锚点自检），但结论**只进了日志**：
 
 ```python
-validation = validate(new_parameter_dict)                              # L1548  L4 判了
-if not validation.ok:
-    _logger.info('infer validation: %s', validation.summary())        # L1553  只进日志
-suggestion_payload = _build_suggestion_payload(                       # L1569  无 validation 参数
+check_report = judge_param_validity(new_parameter_dict)               # L1548  L4 判了
+if not check_report.ok:
+    _logger.info('infer check report: %s', check_report.summary())    # L1553  只进日志
+suggestion_payload = _build_suggestion_payload(                      # L1569  无 check_report 参数
     algorithm_recommendations=..., algorithm_sources=...,
     baseline=..., applied_values=...)
-return new_parameter_dict, suggestion_payload, algorithm_recommendations  # L1575  也未返回 validation
+return new_parameter_dict, suggestion_payload, algorithm_recommendations  # L1575  也未返回 check_report
 ```
 
 ⇒ **判完了，算完就丢** —— 既不进响应体，也不在返回值里，上层拿不到。
@@ -1333,7 +1338,7 @@ return new_parameter_dict, suggestion_payload, algorithm_recommendations  # L157
 
 | # | 问题 | 我的倾向 |
 |---|---|---|
-| **Q1** | 阶段 0 下沉后的**落地形态**（背景见 §二「谁的问题谁判」+ §五 阶段 0 的「新查到的事实」）：算法层 `integrate_params.py` 与 `decide_direction.py` 目前**均 0 个 raise** ⇒ 既有风格是「纯计算 + 留痕，不抛异常」。四个选项：① **L3 置自检结论字段（`IntegratedParams.landing_blocked`），service 层读字段转 `BizException`**（与 `OptimizeDataValidator` → ValueError → BizException 同构）；② L3 抛算法层自定义异常，service 层 catch 后转译；③ L3 直接抛 `BizException`（破例）；④ 只做位置归并（挪进 L3 段），判定仍留在 service 层 | **选 ①** —— ① 是唯一同时满足四条约束的（判定 100% 在 L3 + 算法层不抛异常 + service 只做呈现 + 与算法层既有「留痕不抛异常」风格同构）；④ 违背「谁的问题谁判」；② 与既有风格不一致；③ 破例 |
+| **Q1** | 阶段 0 下沉后的**落地形态**（背景见 §二「谁的问题谁判」+ §五 阶段 0 的「新查到的事实」）：算法层 `consistent_params.py` 与 `decide_direction.py` 目前**均 0 个 raise** ⇒ 既有风格是「纯计算 + 留痕，不抛异常」。四个选项：① **L3 置自检结论字段（`ConsistentParams.landing_blocked`），service 层读字段转 `BizException`**（与 `OptimizeDataValidator` → ValueError → BizException 同构）；② L3 抛算法层自定义异常，service 层 catch 后转译；③ L3 直接抛 `BizException`（破例）；④ 只做位置归并（挪进 L3 段），判定仍留在 service 层 | **选 ①** —— ① 是唯一同时满足四条约束的（判定 100% 在 L3 + 算法层不抛异常 + service 只做呈现 + 与算法层既有「留痕不抛异常」风格同构）；④ 违背「谁的问题谁判」；② 与既有风格不一致；③ 破例 |
 | **Q2** | 阶段 1 的出口段：**抽成独立私有函数**还是**只加区块注释**把三件事分开？ | 抽成独立函数（`_build_response_payload` 之类）—— 但这会动函数结构，需要你确认是否接受 |
 | **Q3** | 阶段 2 的过滤点选在哪：引擎内产出时就不给零变化项，还是引擎产出后统一过滤？ | ✅ **已拍板（2026-11-24）**：**引擎出口统一过滤**（`recommend()` 返回前、裁剪之后），判据放 `base.py` 共用 ⇒ 三个引擎同口径。已实施，见阶段 2 实施记录 |
 | **Q4** | 阶段顺序：现为 **0 → 1 → 1b → 2 → 3**。其中 **1b / 2 都有行为变化**（风险高），阶段 0 / 1 零行为变化。是否**先只做 0 + 1**（零行为变化），把 1b 与 2 各自单独走一轮？ | 先只做 0 + 1 |
@@ -1359,7 +1364,7 @@ return new_parameter_dict, suggestion_payload, algorithm_recommendations  # L157
 
 1. 本文的 §七（待拍板问题）—— **需要你逐条回复**
 2. `backend/process/services/parameter_optimize.py` L1363-1521（`_infer_kernel` 全文）
-3. `backend/process/algorithms/integrate_params.py` L337-368（`IntegratedParams`）与 L505-578（`apply_plan`）
+3. `backend/process/services/optimize_chain/consistent_params.py`（`ConsistentParams` 与 `build_adjusted_params`）
 
 **等用户拍哪几条**：**Q10**（严格度策略 —— 差值越限拒不拒、位置类超行程拒不拒）与 **Q6**（L4 结论要不要进响应体）⇒ 两者都卡在「出口怎么处置 L4 的结论」；其次 **Q2**（出口段要不要抽独立函数）、**Q9**（位置类物理下限 10 vs 档位下界 30）。
 （**Q3 已于 2026-11-24 拍板并实施** ⇒ 见阶段 2 实施记录。）

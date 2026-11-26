@@ -178,7 +178,7 @@ L3（及 L2 / L4 / 底座 `anchors` / 配套 `defect_selection`）属**优化链
   | R7 | **规则原料落地条目** | SS-05 目标值口径 / CY-04「冷却时间取刚好满足顶出」/ CY-06「各段时间冗余 = 纯浪费」—— 在现有规则库**零覆盖** ⇒ 属新增能力，落地须带前提与副作用 | ⏳ **仍预留** |
 
 - **影响面**：合格态调机链 —— **首批已落地**（批次 15.1，2026-11-25）：L2 新增 `qualified_efficiency` 场景（**自带候选** `candidate_params`）+ L3 新增 `step_down` 口径（递减步进，步长 5%）+ 前端恢复【获取优化工艺】入口 ⇒ **C1 随本条一并解决**（合格态不再 fail-fast）。
-- **关联代码**：`backend/process/services/optimize_chain/`（`decide_adjustment.py` / `anchors.py` / `integrate_params.py`）、`backend/process/references/04-defect-adjustment-rules.md` §6 / §9.2
+- **关联代码**：`backend/process/services/optimize_chain/`（`decide_adjustment.py` / `anchors.py` / `consistent_params.py`）、`backend/process/references/04-defect-adjustment-rules.md` §6 / §9.2
 
 ---
 

@@ -123,7 +123,7 @@ fuzzy 的规则库是**缺陷触发** ⇒ 它天然只能服务环节①。
 | **E** | **候选先后次序** | 场景优先集 → **字段级表全空** → L1 产出顺序 | ❌ **缺口（最实）** |
 | **F** | 调哪几个 | `resolve_priority`（禁入 → 上轮证伪 → 准入 → vetoed → satisfied → 名额） | ✅ 已有 |
 | **G** | 改成多少 | 口径位已定型（`l2-stage-strategy-design.md` §12）；**非派生量目标值 = L1 原样透传** | ⚠️ 半缺 |
-| **H** | 落地与自洽 | `apply_scheme` → `integrate` → `_detect_zero_landing` | ✅ 已有 |
+| **H** | 落地与自洽 | `build_adjusted_params` → `build_consistent_params` → `_detect_zero_landing` | ✅ 已有 |
 | **I** | 落库与回执 | `_record_tuning_round` / `_settle_recommendation_adoption` | ✅ 已有 |
 | **J** | 下一轮怎么推进 | 阶段推进信号 + `_failed_params` 退阶 | ✅ 已有 |
 
