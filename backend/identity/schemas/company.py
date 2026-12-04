@@ -40,6 +40,23 @@ class CompanyListSchema(PaginationBaseSchema):
     is_active: Optional[bool] = Field(None, description="是否激活")
 
 
+class CompanyQuotaSchema(BaseSchema):
+    """租户存储配额（设计文档 §4.8）。
+
+    三个维度：**未分配 = 无限制** ⇒ 字段留空 / 置 null 即表示不限。
+    """
+
+    storage_quota_bytes: Optional[int] = Field(
+        None, ge=0, description="存储容量配额（字节）"
+    )
+    file_count_quota: Optional[int] = Field(
+        None, ge=0, description="文件数配额"
+    )
+    owner_file_count_quota: Optional[int] = Field(
+        None, ge=0, description="单归属文件数配额"
+    )
+
+
 class OrganizationSchema(BaseSchema):
     """组织信息。"""
     id: Optional[int] = Field(None, description="组织ID")

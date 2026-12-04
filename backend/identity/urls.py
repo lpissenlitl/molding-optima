@@ -35,6 +35,8 @@ urlpatterns = [
     path("companies/<int:company_id>/disable/", views.AdminCompanyDisableView.as_view()),
     path("companies/<int:company_id>/assume/", views.AdminAssumeCompanyView.as_view()),
     path("companies/<int:company_id>/release/", views.AdminReleaseCompanyView.as_view()),
+    # 管理员分配租户存储配额（未分配 = 无限制）
+    path("companies/<int:company_id>/quota/", views.AdminCompanyQuotaView.as_view()),
     # 管理员管理组织信息
     path("organizations/", views.AdminOrganizationListView.as_view()),
     path("organizations/<int:organization_id>/", views.AdminOrganizationDetailView.as_view()),

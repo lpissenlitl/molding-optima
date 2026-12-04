@@ -27,6 +27,16 @@ class Company(BaseModel):
         default=generate_tenant_slug,
         help_text="租户唯一标识，用于文件存储隔离和外部引用"
     )
+    # --- 存储配额（设计文档 §4.8）：三个维度，**未分配 = 无限制** ---
+    storage_quota_bytes = models.BigIntegerField(
+        null=True, blank=True, verbose_name="存储容量配额（字节）"
+    )
+    file_count_quota = models.IntegerField(
+        null=True, blank=True, verbose_name="文件数配额"
+    )
+    owner_file_count_quota = models.IntegerField(
+        null=True, blank=True, verbose_name="单归属文件数配额"
+    )
 
     def is_accessible(self) -> bool:
         """判断公司是否处于可访问状态。"""

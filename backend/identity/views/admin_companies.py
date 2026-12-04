@@ -4,6 +4,7 @@ from extensions.decorators import validate_parameters
 from identity.schemas import (
     CompanySchema,
     CompanyListSchema,
+    CompanyQuotaSchema,
     OrganizationSchema,
     OrganizationListSchema,
     OrganizationBatchUpdateSchema
@@ -53,8 +54,24 @@ class AdminCompanyListView(BaseView):
         return company_service.batch_delete_company(**cleaned_data)
 
 
+class AdminCompanyQuotaView(BaseView):
+    """管理员分配租户存储配额（设计文档 §4.8：未分配 = 无限制）。"""
+
+    @method_decorator(require_admin)
+    def get(self, request, company_id):
+        """获取租户配额。"""
+        return company_service.get_company_quota(company_id=company_id)
+
+    @method_decorator(require_admin)
+    @method_decorator(validate_parameters(CompanyQuotaSchema))
+    def put(self, request, company_id, cleaned_data):
+        """分配租户配额（三个维度，留空 = 不限制）。"""
+        return company_service.update_company_quota(
+            company_id=company_id, **cleaned_data
+        )
+
+
 class AdminCompanyEnableView(BaseView):
-    
     @method_decorator(require_admin)
     def put(self, request, company_id):
         """管理员启用公司。"""

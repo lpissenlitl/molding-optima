@@ -18,7 +18,7 @@ from identity.exceptions import(
 )
 from identity.services.user_service import register_user
 from identity.services.role_service import create_role
-from extensions.exceptions import BizException
+from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT
 from utils.validation import validate_required, validate_pk, validate_id_list, validate_code
 from utils.db import build_filters, paginate_queryset, parse_ordering
 from datetime import datetime
@@ -164,6 +164,51 @@ def delete_company(company_id: int):
     """删除公司（软删除）。"""
     company = _get_company_by_id(company_id)
     company.soft_delete()
+
+
+def get_company_quota(company_id: int) -> dict:
+    """获取租户存储配额（**未分配 = 无限制**）。"""
+    company = _get_company_by_id(company_id)
+    return {
+        "company_id": company.id,
+        "storage_quota_bytes": company.storage_quota_bytes,
+        "file_count_quota": company.file_count_quota,
+        "owner_file_count_quota": company.owner_file_count_quota,
+    }
+
+
+def update_company_quota(
+    company_id: int,
+    storage_quota_bytes: int = None,
+    file_count_quota: int = None,
+    owner_file_count_quota: int = None,
+) -> dict:
+    """分配租户存储配额（三个维度，置空 = 不限制）。
+
+    设计文档 §4.8：三个维度分别防「总量失控 / 小文件海量 / 一个模具传上万份」。
+    """
+    company = _get_company_by_id(company_id)
+    values = {
+        "storage_quota_bytes": storage_quota_bytes,
+        "file_count_quota": file_count_quota,
+        "owner_file_count_quota": owner_file_count_quota,
+    }
+    for name, value in values.items():
+        if value is not None and int(value) < 0:
+            raise BizException(ERROR_ILLEGAL_ARGUMENT, f"{name} 不能为负数")
+
+    company.storage_quota_bytes = storage_quota_bytes
+    company.file_count_quota = file_count_quota
+    company.owner_file_count_quota = owner_file_count_quota
+    company.save(
+        update_fields=[
+            "storage_quota_bytes",
+            "file_count_quota",
+            "owner_file_count_quota",
+            "updated_at",
+        ]
+    )
+    return get_company_quota(company_id)
 
 
 def get_list_of_company(
