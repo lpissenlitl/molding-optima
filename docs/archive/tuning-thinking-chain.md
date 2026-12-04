@@ -63,12 +63,12 @@ fuzzy 的规则库是**缺陷触发** ⇒ 它天然只能服务环节①。
 
 | 链上位置 | 现状 | 状态 |
 |---|---|---|
-| 环节① 修缺陷 | 6 条缺陷场景（`filling_first` / `filling_stage_first` / `shrinking_first` / `flash_first` / `burn_first` / `gasveins_first`） | ✅ 已有（条件全是 `defect_codes`） |
-| 环节② 优化能耗 / 周期 | **1 条场景**（`qualified_efficiency`：条件 = `last_tuning_result == 'qualified'`，**自带候选** `inj_pres_1`，口径 = `step_down`） | ✅ **首批已落地**（15.1）—— 边界见 `qualified-tuning-boundary.md`；⚠️ **只降压力**，省周期待补 |
+| 环节① 修缺陷 | 6 条缺陷场景（`filling_first` / `filling_stage_first` / `shrinking_first` / `flash_first` / `burn_first` / `gasveins_first`） | ✅ 已有（条件引用 `defect_code`） |
+| 环节② 优化能耗 / 周期 | **1 条场景**（`qualified_efficiency`：条件 = `history.tuning_result == 'qualified'`，**自带候选** `inj_pres_1`，口径 = `step_down`） | ✅ **首批已落地**（15.1）—— 边界见 `qualified-tuning-boundary.md`；⚠️ **只降压力**，省周期待补 |
 | 环节③ 结束 | `default_one_adjust`（`conditions=()` ⇒ 恒命中） | ⚠️ **位置待正名**（现在顶着「缺陷环节内的兜底」） |
 | **载体择优** | `AlgorithmRegistry._priorities`（fuzzy 1 / llm 2 / empirical 3）+ `_resolve_primary_source`「取第一个有产出的引擎」 | ⚠️ **载体优先级被当成了逻辑顺序**；跨环节抢话 |
-| 环节准入判据 | `defect_codes`（service 层 `select_defect` 收敛）+ `last_tuning_result` | ✅ **判据已在事实表里 ⇒ 零新机制** |
-| L2 裁决 | `ScenarioStrategy` + `resolve_priority` | ✅ 不变（**环节内裁决**） |
+| 环节准入判据 | `defect_code`（service 层 `select_defect` 收敛）+ `history.tuning_result` | ✅ **判据已在字段取值表里 ⇒ 零新机制** |
+| L2 裁决 | `ScenarioStrategy` + `judge_candidates` | ✅ 不变（**环节内裁决**） |
 | L3 / L4 | 锚点传导 / 校验 | ✅ 不变 |
 
 ### 2.1 「合格态报错」的定性（**已闭环**，2026-11-25）
@@ -121,18 +121,18 @@ fuzzy 的规则库是**缺陷触发** ⇒ 它天然只能服务环节①。
 | **C** | 命中哪个场景 | `select_strategy`（取第一条命中）；场景清单 8 条 | ✅ 已有 |
 | **D** | 候选从哪来 | fuzzy 规则产出 → `collect_candidates` | ✅ 已有 |
 | **E** | **候选先后次序** | 场景优先集 → **字段级表全空** → L1 产出顺序 | ❌ **缺口（最实）** |
-| **F** | 调哪几个 | `resolve_priority`（禁入 → 上轮证伪 → 准入 → vetoed → satisfied → 名额） | ✅ 已有 |
+| **F** | 调哪几个 | `judge_candidates`（禁入 → 上轮证伪 → 准入 → 落不了地 → satisfied → 名额） | ✅ 已有 |
 | **G** | 改成多少 | 口径位已定型（`l2-stage-strategy-design.md` §12）；**非派生量目标值 = L1 原样透传** | ⚠️ 半缺 |
 | **H** | 落地与自洽 | `build_adjusted_params` → `build_consistent_params` → `_detect_zero_landing` | ✅ 已有 |
 | **I** | 落库与回执 | `_record_tuning_round` / `_settle_recommendation_adoption` | ✅ 已有 |
-| **J** | 下一轮怎么推进 | 阶段推进信号 + `_failed_params` 退阶 | ✅ 已有 |
+| **J** | 下一轮怎么推进 | 阶段推进信号 + `_find_ineffective_params` 退阶 | ✅ 已有 |
 
 ### 4.2 E 环缺口的证据链（**为什么说它最实**）
 
 1. `ScenarioStrategy.priority_table` 默认**空表**（`decide_adjustment.py` L343）；
 2. **8 条场景策略无一填表**（`decide_adjustment.py` 里 `priority_table` **零命中**）；
-3. `resolve_priority` 的排序键 = `(场景优先集次序, table.priority_of(name), 候选原始下标)`
-   （L486-493）⇒ 空表时 `priority_of` 恒返回 `default_priority=1000`
+3. `judge_candidates` 的排序键 = `(场景优先集次序, table.priority_of(name), 候选原始下标)`
+   （内部 `_sort_candidate_params`）⇒ 空表时 `priority_of` 恒返回 `default_priority=1000`
    ⇒ **第二排序键完全失效**；
 4. ⇒ 实际次序 = **场景优先集内次序 → L1（fuzzy 规则库）产出顺序**；
 5. 而场景的 `max_items=1`（U-01「一轮只改一个量」）⇒
@@ -151,14 +151,14 @@ fuzzy 的规则库是**缺陷触发** ⇒ 它天然只能服务环节①。
 
 ⇒ **数据源现成**（§7.2）、**表达位现成**（`PriorityTable` 的 `group` / `priority`，
 且 `ScenarioStrategy.priority_table` 就是「本场景的字段级优先级表」）、
-**只差消费一环**（`resolve_priority` 不读组间次序）。
+**只差消费一环**（裁决层不读组间次序）。
 
 ⇒ 对应未决项：`docs/open-questions.md` **Q1**（是否要独立的「参数组级」配置层）、
 **Q4**（L2 优先级顺序 —— 「现状只做『场景优先集 + 名额』，**组级次序未做**」）。
 
 ### 4.3 G 环缺口（次实）
 
-`resolve_scheme` 的第 1 步（L797-801）：保留项的**非派生量**目标值**原样**取自 L1 建议
+`judge_candidates` 的目标值带出步骤：保留项的**非派生量**目标值**原样**取自 L1 建议
 ⇒ L1 给多少就是多少，L2 不参与「改成多少」。
 （`met_end_pos` 是唯一例外 —— 走 `fill_ratio` 口径，§12 已定型。）
 

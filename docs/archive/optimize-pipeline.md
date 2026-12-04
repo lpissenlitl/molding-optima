@@ -42,10 +42,10 @@
    │                    │   _annotate_recommendations → 补中文标签           │
    │                    │                                                    │
    │                    │ ④ 第2层：结合调机策略确定调整方向               │
-   │                    │   build_adjustment_scheme（决策层入口）→ 挑料 → 派生│
-   │                    │     collect_facts → 事实表                       │
+   │                    │   build_adjustment_scheme（决策层入口）→ 整理 → 匹配│
+   │                    │     collect_fields → 字段取值表                   │
    │                    │     select_strategy → 命中场景                   │
-   │                    │     resolve_scheme → resolve_priority（裁决）    │
+   │                    │     judge_candidates（裁决）                    │
    │                    │     _apply_decision_status → 裁决状态回填建议    │
    │                    │                                                    │
    │                    │ ⑤ 第3层：应用调整方案                           │
@@ -124,7 +124,7 @@
 （`filling` → `shrinking` → `appearance`）选最靠前阶段的那条缺陷。
 
 > 【注意】**收敛只做一次，L1 / L2 共用同一份** —— 这是已定的口径
-> （`feedback` 预处理层：缺陷整理只做一次）。L2 侧只读 `defect_codes`，**不重选缺陷**。
+> （`feedback` 预处理层：缺陷整理只做一次）。L2 侧只读 `defect_code`，**不重选缺陷**。
 
 ---
 
@@ -166,7 +166,7 @@
   **引擎零产出 且 L2 零保留项** ⇒ 才 `BizException(ERROR_OPERATION_FAILED, "推荐算法暂不可用，请稍后重试或联系管理员")`。
   ⇒ **对非合格态行为完全等价**（引擎有产出时消息不变；引擎零产出但全被让位时仍落到第3层的「零落地」守卫）。
   ⚠️ **引擎零产出 ≠ 合格态** —— 零产出是**现象**（成因很多：无缺陷 / 规则库无匹配 / 引擎不适用），
-  **不能拿它反推合格**；合格态的判据只有 **`feedback.tuning_result`**（§4.1 的 `last_tuning_result`）。
+  **不能拿它反推合格**；合格态的判据只有 **`feedback.tuning_result`**（§4.1 的 `history.tuning_result`）。
   ⇒ 拒绝判据落在**裁决结果**（L2 零保留项）上，而不是**原因层信号**（L1 零产出）。
 
 > ⚠️ **这条 fail-fast 就是合格态当前的死路**（见 §7 缺口 G1）—— **已于 15.1 解决**。
@@ -182,49 +182,60 @@
 
 ## 4. ④ 结合调机策略确定调整方向（L2）
 
-> 【注意】**第2层只有一个入口**（`build_adjustment_scheme`）—— 挑料、派生、匹配、裁决全在它内部；
+> 【注意】**第2层只有一个入口**（`build_adjustment_scheme`）—— 整理、匹配、裁决全在它内部；
 > service 层只**交原料**（`feedback` / `mold_info` / 上一轮落地参数）拿**结论**。
 
-### 4.1 挑料：从原料取出事实
+### 4.1 整理字段取值：从原料取出**已定结论**与**没拆封的上下文**
 
-`collect_facts(feedback, mold_info, last_advised_params)`（`decide_adjustment.py`）⇒ **一次成型**的事实表（键名 = 场景条件可引用的字段名）：
+`collect_fields(feedback, mold_info, last_advised_params)`（`decide_adjustment.py`）⇒ **一次成型**的字段取值表：**已定的结论平铺**，**容器保留一层**：
 
-| 键 | 来源 | 用途 |
+| 键 | 来源 | 性质 |
 |---|---|---|
-| `defect_codes` | ② 收敛结果（**只认一手出口** `defect_selection`） | 场景条件 |
-| `actual_weight` / `target_weight` | observations / `mold_info.total_product_weight` | 充填量口径 |
-| `last_tuning_result` | `feedback.tuning_result` | **合格态判据位** |
-| `last_advised_params` | 上一轮实际落地的参数 | 退阶的事实来源 |
+| `defect_code` | ② 收敛结果（**只认一手出口** `defect_selection`） | **已定结论**（本轮处理的那**一条**缺陷） |
+| `defect_level` | 同上（该缺陷的档位 low / medium / high） | **已定结论**（与 `defect_code` **一一对应**） |
+| `observation.<param_key>` | `feedback.observations`（**原样交出**） | **上下文**（取哪几个由条件决定） |
+| `mold.<键>` | `mold_info`（**原样交出**，如 `total_product_weight`） | **上下文** |
+| `history.tuning_result` | `feedback.tuning_result` | **已定结论**（上轮评价 ⇒ 合格态判据位） |
+| `history.advised_params` | 上一轮实际落地的参数 | **上下文**（退阶的事实来源） |
 
-> 【注意】**只放取到的值** —— 取不到的键**根本不存在** ⇒ 条件引用不到 ⇒ **不命中**（不臆造）。
+> 【注意】**只交两类东西** —— ①「已定的结论」（本轮处理对象及其属性、上一轮评价）；
+> ②「没拆封的上下文」（观测集合、模具上下文、上一轮参数集）⇒ **取哪几个字段是判据层的事**。
+> ⇒ **已定的结论平铺**（键名自带维度）；**容器保留一层**（容器里的键名事先未知 ——
+> 观测按 ``param_key`` 展开 ⇒ 平铺就等于**提前抽值**）。
+> ⇒ 取不到的键**根本不存在** ⇒ 条件引用不到 ⇒ **不命中**（不臆造）。
 > ⇒ 条件可引用的字段名**不写死在代码里**（`docs/l2-stage-strategy-design.md` §10 拍板 E）。
 
-### 4.2 派生：为条件补中间量
+### 4.2 判据的中间量：差值在条件里现比，不落字段取值表
 
-同一函数内完成（不回头改事实表）：
-
-| 键 | 算法 | 供哪个条件用 |
+| 判据 | 条件写法 | 求值时 |
 |---|---|---|
-| `fill_gap` | 制品总重 − 实测重量（**正数 = 缺料**） | `filling_first` 的 `fill_gap > 0` |
-| `current_stage` | `derive_stage_progress(defect_codes)`（`decide_adjustment.py`）⇒ 纯函数、不落库 | `filling_stage_first` 的 `current_stage == 'filling'` |
+| 充填不足 | `{'field': 'observation.actual_product_weight', 'operator': 'lt', 'value_field': 'mold.total_product_weight'}` | 实测重量 < 目标重量 |
 
-> 【注意】**阶段达成** = 该阶段的所有缺陷码本轮都不出现；**当前阶段** = 第一个未达成的阶段。
+> 【注意】**条件顺序 = 求值顺序（短路）** ⇒ 缺陷条件在前 ⇒ 非短射轮次**根本不取重量**。
+> ⇒ 差值若落表就成了**通用可引用字段**（能被别的场景误引用），且“缺口”的正负语义只对某一条判据成立。
+
+> 【注意】**取值只走映射**（`_resolve_field`）⇒ 路径写错、段不是映射、键不存在 ⇒ **都取不到** ⇒ 不命中（不臆造）。
+> ⇒ 字段值是**单值**时用 `in_set`（如 `{'field': 'defect_code', 'operator': 'in_set', 'value': ('SHORTSHOT',)}`）。
+
+> 【注意】`current_stage`（阶段进度）**已从字段取值表移出** ⇒ `derive_stage_progress((defect_code,))` 只**作留痕**
+> （决策层入口打日志），**不进表** ⇒ 判据层不引用派生中间量。
+> ⇒ **阶段达成** = 该阶段的所有缺陷码本轮都不出现；**当前阶段** = 第一个未达成的阶段。
 
 ### 4.3 命中场景
 
-`select_strategy(strategies, facts)`（`decide_adjustment.py`）⇒ **取第一条命中**，不合并多条。
+`select_strategy(strategies, fields)`（`decide_adjustment.py`）⇒ **取第一条命中**，不合并多条。
 
 场景清单（`decide_adjustment.py::SCENARIO_STRATEGIES`，共 **8** 条，按 `priority` 升序）：
 
 | 场景 | 触发条件 | 白名单 | 优先项 |
 |---|---|---|---|
-| `filling_first` | `SHORTSHOT` + `fill_gap > 0` | `met_end_pos` / `vps_pos` | `met_end_pos`（+ `fill_ratio` 口径） |
-| `filling_stage_first` | `SHORTSHOT` + `current_stage == filling` | 胶量端 + `inj_t` + 压力等 | 胶量端 |
+| `filling_first` | `defect_code` = `SHORTSHOT` + 实测重量 < 目标重量 | `met_end_pos` / `vps_pos` | `met_end_pos`（+ `fill_ratio` 口径） |
+| `filling_stage_first` | `defect_code` = `SHORTSHOT`（**不依赖重量、不依赖阶段进度**） | 胶量端 + `inj_t` + 压力等 | 胶量端 |
 | `shrinking_first` | 缩水类（`SHRINKAGE`/`UNDERSIZE`/`OVERSIZE`/`WARPING`） | `hold_pres_1` / `hold_t_1` | `hold_pres_1` |
 | `flash_first` | `FLASH` | `hold_pres_1` / `met_end_pos` | `met_end_pos` |
 | `burn_first` | `BURN` | 熔体侧 4 项 | `met_back_pres_1` |
 | `gasveins_first` | `GASVEINS` | `met_back_pres_1` / `hold_pres_1` / `hold_t_1` | `met_back_pres_1` |
-| **`qualified_efficiency`**（**新增，15.1**） | `last_tuning_result == 'qualified'`（**合格态**） | `inj_pres_1` | `inj_pres_1`（+ `step_down` 口径） |
+| **`qualified_efficiency`**（**新增，15.1**） | `history.tuning_result == 'qualified'`（**合格态**） | `inj_pres_1` | `inj_pres_1`（+ `step_down` 口径） |
 | `default_one_adjust` | **空条件 ⇒ 恒命中**（兜底） | 不限制 | — |
 
 ⇒ 全部 `max_items=1`（U-01「一轮只改一个量」）；全部 `blocked_params = BASELINE_BLOCKED_PARAMS`
@@ -237,13 +248,13 @@
 
 ### 4.4 裁决
 
-`build_adjustment_scheme`（`decide_adjustment.py`）内部：`collect_candidates`（收 L1 建议）→ **`_merge_candidates`（追加场景自带候选，15.1）** → `resolve_scheme` → `resolve_priority`。
+`build_adjustment_scheme`（`decide_adjustment.py`）内部：`collect_candidates`（收 L1 建议）→ **`_complete_candidate_params`（补全场景自带候选，15.1）** → `judge_candidates`（裁决）。
 
-**裁决序**（`decide_adjustment.py` L418-437）：
+**裁决序**（`decide_adjustment.py::judge_candidates` 内部）：
 
 ```
-1 场景优先集 → 2 禁入（基线项） → 3 上轮证伪（failed_params） → 4 准入（白名单）
-→ 5 落不了地（vetoed） → 6 目标已达成（satisfied） → 7 名额（max_items）
+1 场景优先集 → 2 禁入（基线项） → 3 上轮证伪（yield_criteria·YIELD_INEFFECTIVE） → 4 准入（白名单）
+→ 5 落不了地（yield_criteria·YIELD_UNLANDABLE） → 6 目标已达成（satisfied） → 7 名额（max_items）
 ```
 
 - 让位与暂缓**都是显式决策并留痕**（`yielded` / `deferred` + 理由）；
@@ -253,7 +264,7 @@
 
 - `met_end_pos` ⇒ 走 `fill_ratio` 口径（目标行程 = 当前行程 × 目标重量/实测重量），
   **L2 只带口径名，算式在 L3**；
-- 其余字段 ⇒ **目标值原样取自 L1 建议**（`resolve_scheme` L797-801）⇒ L2 不参与「改成多少」；
+- 其余字段 ⇒ **目标值原样取自 L1 建议**（`judge_candidates` 的目标值带出步骤）⇒ L2 不参与「改成多少」；
 - ⚠️ **例外（15.1）**：`step_down` 口径的字段（首批 `inj_pres_1`）⇒
   **目标值由 L3 按口径解算**（当前设定 × (1 − 步长)）⇒ **覆盖** L1 的绝对值
   （口径比算法建议更具体 ⇒ 口径优先）。
@@ -318,7 +329,7 @@ step_down 口径      ──→ resolve_step_down（当前设定 × (1 − 步�
  'suggestion': {**suggestion_payload, 'recommendation_id': recommendation.id}}
 ```
 
-**下一轮推进**（跨轮）：`last_advised_params`（上一轮实际落地的参数）⇒ `_failed_params`
+**下一轮推进**（跨轮）：`last_advised_params`（上一轮实际落地的参数）⇒ `_find_ineffective_params`
 （上轮 `unchanged` / `ineffective` ⇒ 该参数本轮让位换旋钮）+ `derive_stage_progress`（阶段推进信号）。
 
 ---

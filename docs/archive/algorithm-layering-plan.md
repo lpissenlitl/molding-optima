@@ -22,7 +22,7 @@
 
 | # | 事项 | 落点 |
 |---|---|---|
-| 1 | **L2 收成单入口**（批次 15.2）：**事实表取代上下文对象** —— `ScenarioContext` / `build_scenario_context` 退役，改 `collect_facts` 事实表（映射结构、**无字段清单、无补丁通道**）；入口 `build_adjustment_scheme` 一步到位（挑料 → 派生 → 匹配 → 裁决 → 回填） | `services/optimize_chain/decide_adjustment.py` |
+| 1 | **L2 收成单入口**（批次 15.2）：**字段取值表取代上下文对象** —— `ScenarioContext` / `build_scenario_context` 退役，改 `collect_fields` 字段取值表（映射结构、**无字段清单、无补丁通道**）；入口 `build_adjustment_scheme` 一步到位（整理 → 匹配 → 裁决 → 回填） | `services/optimize_chain/decide_adjustment.py` |
 | 2 | **L2 两个模块合并为一个并改名**（**一个文件 = 一层**）：机制（怎么裁决）+ 规则（业务经验）+ 入口（怎么跑）同住一个文件 | `decide_direction.py` + `tuning_strategy.py` → **`decide_adjustment.py`** |
 | 3 | **L2 备料中阶层退役**（连带删 321 行）：旧 `_build_optimization_context` / `_infer_direction` / `_recommendations_to_adjustments` / `preview_optimization` 全部下线 | `services/condition.py` |
 | 4 | **合格态调机**（批次 15.1）：**不新建引擎、不新判据源** —— L2 新增 `qualified_efficiency` 场景（**自带候选** `candidate_params`）+ L3 新增 `step_down` 口径（递减步进，步长 5%）；fail-fast 从「L1 零产出」**移到「L2 零候选」**（对非合格态行为等价） | `decide_adjustment.py::SCENARIO_STRATEGIES` + `consistent_params.py::resolve_step_down` |
@@ -31,7 +31,7 @@
 | 7 | **缺陷码公共底座**：17 类中文名 → 英文码的译文表归 `algorithms/common/`（零外部依赖） | `algorithms/common/defect_codes.py` |
 | 8 | **`source_type` 取值域对齐**（`fuzzy_rule` → `fuzzy`，容纳引擎 subtype） | `models/recommendation.py` + 迁移 `0020` / `0021` |
 | 9 | **文档与注释的失效引用收口**：改名 / 合并 / 退役留下的**旧路径与旧符号**（`decide_direction` / `tuning_strategy` / `decide_tuning` / `build_plan` / `apply_plan` / `AdjustmentPlan` / `ScenarioContext` / `build_scenario_context` / `CONTEXT_FIELDS`）在 **`docs/` 下 6 份** + **backend 内 5 个文件**（代码注释 / 术语表 / 测试索引）里逐处改成现行路径与符号（行号也对到现行代码） | `docs/*.md` + `backend/process/**`（注释） |
-| 10 | **批次编号重号消歧**：`docs/qualified-tuning-boundary.md` 的 15.2–15.5 与 L2 结构性批次（15.2 事实表 / 15.3 实测输入 / 15.4 模块合并）**重号** ⇒ 合格态专项线改从 **15.6** 起（15.1 本就是同一件事） | `docs/qualified-tuning-boundary.md` §7 + `docs/l2-stage-strategy-design.md` §11 编号说明 + `docs/open-questions.md` Q12 |
+| 10 | **批次编号重号消歧**：`docs/qualified-tuning-boundary.md` 的 15.2–15.5 与 L2 结构性批次（15.2 字段取值表 / 15.3 实测输入 / 15.4 模块合并）**重号** ⇒ 合格态专项线改从 **15.6** 起（15.1 本就是同一件事） | `docs/qualified-tuning-boundary.md` §7 + `docs/l2-stage-strategy-design.md` §11 编号说明 + `docs/open-questions.md` Q12 |
 
 ### 验收
 
@@ -165,9 +165,9 @@ expert 设备极限组 3 个别名 key、对外初始化接口缺 `drive_system`
 | `DOMAIN_SOURCE_STROKE` | **已删** —— 与 `DOMAIN_SOURCE_DEVICE` 归一（`fuzzy/engine.py`） |
 | `engine._apply_device_bound` / `_apply_position_bound` | `engine._apply_declared_bound`（H1）/ `engine._apply_product_bound`（G7） |
 | `AdjustmentPlan` | `AdjustmentScheme`（`decide_adjustment.py`，2026-11-25） |
-| `build_plan` | `resolve_scheme`（`decide_adjustment.py`；**入口** = `build_adjustment_scheme`） |
+| `build_plan` | `judge_candidates`（`decide_adjustment.py`；**入口** = `build_adjustment_scheme`） |
 | `apply_plan` | `build_adjusted_params`（`consistent_params.py`；曾用名 `apply_scheme`） |
-| `ScenarioContext` / `build_scenario_context` | **已删**（2026-11-25，批次 15.2）⇒ 改**事实表**（`decide_adjustment.py::collect_facts`：映射结构，无字段清单、无补丁通道） |
+| `ScenarioContext` / `build_scenario_context` | **已删**（2026-11-25，批次 15.2）⇒ 改**字段取值表**（`decide_adjustment.py::collect_fields`：映射结构，无字段清单、无补丁通道） |
 | `decide_tuning`（曾用名，**未落地**） | `decide_adjustment`（`services/optimize_chain/decide_adjustment.py`） |
 
 **测试与验证脚本**（正文里出现的旧文件名）：
@@ -660,9 +660,9 @@ service 层 ⇒ 组装落在两者之间）⇒ 不再抄第二张「同值四份
 | — | fail-fast（引擎无产出） | L1425-1433 | 抛 `ERROR_OPERATION_FAILED` | 守卫 |
 | 4 | 参数去噪 | —（**已下沉到算法层**） | `algorithms/base.py::filter_unchanged`（各引擎出口调用） | **L1**（见阶段 2 实施记录） |
 | — | 建议补人可读表达（中文标签 + 中文文案） | L1435-1436 | `_annotate_recommendations` | service 层（**只做表达转换**） |
-| 5 | 实际调机过程和调机逻辑 | L1389-1395 | `build_adjustment_scheme`（`services/optimize_chain/decide_adjustment.py`）⇒ 内部：**挑料**（`collect_facts`）→ **派生**（`fill_gap` / `current_stage`）→ **匹配**（`select_strategy`） | L2 **单入口** |
+| 5 | 实际调机过程和调机逻辑 | L1389-1395 | `build_adjustment_scheme`（`services/optimize_chain/decide_adjustment.py`）⇒ 内部：**整理**（`collect_fields`，字段取值表）→ **匹配**（`select_strategy`） | L2 **单入口** |
 | — | 阶段进度留痕 | — | `stage_progress.to_trace()`（决策层内部） | L2 |
-| 6 | 结合调机场景决定用哪个方案 | — | `build_adjustment_scheme` → `collect_candidates` + `resolve_scheme` | L2 裁决 |
+| 6 | 结合调机场景决定用哪个方案 | — | `build_adjustment_scheme` → `collect_candidates` + `judge_candidates` | L2 裁决 |
 | — | 裁决状态回填（就地） | — | `_apply_decision_status`（决策层内部） | L2 |
 | 7 | 生成调整后参数 + 联动调整 | L1410 | `build_adjusted_params`（`services.optimize_chain.consistent_params`） | L3 |
 | — | 位置类超行程 | ~~L1549-1554~~（**已删**） | ~~`guard_position_over_stroke`~~ ⇒ 改为 L4 `detect_position_violations` | 守卫 —— **阶段 1b：判定归 L4**（2026-11-23 已实施） |
@@ -823,12 +823,12 @@ L4 校验   参数合法性 —— **产出超限的判定在此**（差值越�
 | 「让位对象当前有没有值」 | **不在 L2 判** | L2 不预判「改了会不会白改」 |
 | 「改成多少」（`MEL` 标 → 计量位置的物理换算） | **L3** | L2 只带出「MEL 目标值 + 口径」 |
 
-**L2 备料（策略数据怎么来）** —— **收进决策层入口**（2026-11-25；`services/optimize_chain/decide_adjustment.py` 的 `collect_facts` 承担，service 层不再有「策略装配」中间层，也不再有「构建上下文」这一步）：
+**L2 备料（策略数据怎么来）** —— **收进决策层入口**（2026-11-25；`services/optimize_chain/decide_adjustment.py` 的 `collect_fields` 承担，service 层不再有「策略装配」中间层，也不再有「构建上下文」这一步）：
 
 | 步骤 | 产出 | 说明 |
 |---|---|---|
-| `collect_facts` | **事实表**（映射） | 挑料 + 派生：缺陷码（= 本轮处理的那条）/ 实测重量 / 制品总重 / 充填缺口 / 阶段进度；**只放取到的值**（取不到 ⇒ 键不存在 ⇒ 条件不命中） |
-| `sorted_scenario_strategies` → `select_strategy` | `ScenarioStrategy`（可能为 `None`） | 读调机策略清单并按事实表匹配；**匹配不上就不裁决**（与「不接第2层」行为一致） |
+| `collect_fields` | **字段取值表**（映射，**已定结论平铺 + 容器保留一层**） | `defect_code` / `defect_level`（本轮处理的那**一条**缺陷及其档位，**同源 ⇒ 一一对应**）/ `observation`（实测观测，**原样交出**）/ `mold`（模具上下文，**原样交出**）/ `history`（上轮评价 + 上轮落地参数）；**只放取到的值**（取不到 ⇒ 键不存在 ⇒ 条件不命中）⇒ 条件按**键或点号路径**引用 |
+| `sorted_scenario_strategies` → `select_strategy` | `ScenarioStrategy`（可能为 `None`） | 读调机策略清单并按字段取值表匹配；**匹配不上就不裁决**（与「不接第2层」行为一致） |
 
 ⇒ 两步都在决策层（`optimize_chain/decide_adjustment.py`）；
 **service 层只交原料、拿结论**（不再用结构体包一层 ⇒ 条件可引用的字段名**不写死在代码里**）。
