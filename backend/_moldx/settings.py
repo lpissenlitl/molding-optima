@@ -136,6 +136,18 @@ MAX_FILE_SIZE = 1024 * 1024 * 1024 # 1G
 ALLOWED_EXTENSIONS = { "jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip", "rar" }
 CHUNK_RETENTION_HOURS = 24 # 临时文件保留时间
 
+# 批次粒度（系统级兜底）
+# 批次键 = 上传期次，由 filecenter.utils.build_batch_key 统一生成。
+# 租户可在归档策略（ArchivePolicy.batch_granularity）里覆盖，取不到时用这里。
+BATCH_GRANULARITY = "month" # month / quarter / year
+
+# 删除档位（系统级兜底）
+# 租户未分配 DeletionPolicy 行时生效（设计文档 §4.5）。
+# archive_only = 保守（本系统「不会主动删除」）；改成 delete_soft 即允许软删。
+FILE_DELETION_ALLOW_MODE = "archive_only" # archive_only / delete_soft / delete_hard
+# 最小保留天数（软删后字节至少留这么久）
+FILE_MIN_RETENTION_DAYS = 0
+
 # CORS
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True

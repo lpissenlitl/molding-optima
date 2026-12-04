@@ -193,11 +193,13 @@ def _build_tenant(tag: str) -> dict:
         organization=organization,
         filename=f"guard_{tag}.txt",
         mime_type="text/plain",
-        type="document",
         size=128,
         md5=uuid.uuid4().hex,
         storage_path=f"guard/{code}.txt",
         uploaded_by=admin_user,
+        owner_business_type="mold",
+        owner_business_id=mold.id,
+        usage_type="mold",
     )
 
     return {
@@ -233,17 +235,20 @@ def _build_platform_superuser() -> dict:
         is_superuser=True,
     )
     # 超管未接管时上传的文件：无租户归属，应仍由上传者本人管理
+    guard_mold = Mold.objects.create(company=None, mold_no=f"GUARD_SUPER_{uuid.uuid4().hex[:6]}")
     file_obj = File.objects.create(
         company=None,
         filename="guard_super.txt",
         mime_type="text/plain",
-        type="document",
         size=64,
         md5=uuid.uuid4().hex,
         storage_path="guard/super.txt",
         uploaded_by=user,
+        owner_business_type="mold",
+        owner_business_id=guard_mold.id,
+        usage_type="mold",
     )
-    return {"user": user, "username": username, "file": file_obj}
+    return {"user": user, "username": username, "file": file_obj, "mold": guard_mold}
 
 
 def _build_cross_lineage(a: dict, b: dict) -> dict:

@@ -5,8 +5,14 @@ from utils.objects import safe_get
 from utils.upload import calculate_md5
 from utils.http import querydict_to_dict_with_type_convert
 from identity.models import User
-from filecenter.models import File, FileReference
-from filecenter.utils import build_storage_path, build_file_path
+from filecenter.models import ArchivePackageIndex, BusinessKind, File, UsageKind
+from filecenter.space import services as space_service
+from filecenter.utils import (
+    build_batch_key,
+    build_storage_path,
+    build_file_path,
+    build_legacy_storage_path,
+)
 from django.conf import settings
 from extensions.exceptions import BizException, ERROR_UPLOAD_FILE_FAILED, ERROR_DATA_NOT_FOUND, ERROR_ILLEGAL_ARGUMENT
 import re
@@ -17,6 +23,7 @@ import mimetypes
 import shutil
 import time
 import logging
+from datetime import datetime
 from urllib.parse import quote as url_quote
 
 logger = logging.getLogger(__name__)
@@ -189,6 +196,16 @@ def _finalize_upload(
     usage_type: str,
 ):
     try:
+        # --- 归属三元组先校验：归属是「这份资料为谁而创建」，必填且受控 ---
+        owner = _resolve_owner(business_type, business_id, usage_type)
+        uploaded_at = datetime.now()
+
+        # --- 期次封存：批次已归档就不再接受新文件上传 ---
+        batch_key = build_batch_key(
+            uploaded_at=uploaded_at, company_id=user.company_id
+        )
+        space_service.ensure_batch_open(user.company_id, batch_key)
+
         # --- 按 order 排序 ---
         chunks = sorted(manifest["chunks"], key=lambda x: x["order"])
         
@@ -197,7 +214,16 @@ def _finalize_upload(
         finally_md5 = manifest["finally_md5"]
         filename = manifest["filename"]
         ext = _extract_ext(filename)
-        abs_path, rel_path = build_storage_path(tenant_slug, finally_md5, ext, business_id, usage_type)
+        abs_path, rel_path = build_storage_path(
+            tenant_slug,
+            finally_md5,
+            ext,
+            owner["owner_business_id"],
+            owner["usage_type"],
+            owner_business_type=owner["owner_business_type"],
+            uploaded_at=uploaded_at,
+            company_id=user.company_id,
+        )
         with open(abs_path, "wb") as f:
             for chunk in chunks:
                 chunk_path = os.path.join(tmp_dir, chunk["md5"])
@@ -216,31 +242,34 @@ def _finalize_upload(
 
         # --- 创建文件记录 ---
         file_size = os.path.getsize(abs_path)
+        # --- 配额校验（超限软拒 + 引导归档，仍允许上传）---
+        quota = _check_quota(user, owner, file_size)
         with transaction.atomic():
-            file = File.objects.create(
-                company_id=user.company_id,
-                organization_id=user.organization_id,
-                filename=filename,
-                type=_map_ext_to_usage(ext),
-                size=file_size,
-                md5=finally_md5,
-                storage_path=rel_path,
-                uploaded_by_id=user.id,
-            )
-            
-            if business_id and business_type and usage_type:
-                FileReference.objects.create(
-                    file_id=file.id,
-                    business_id=business_id,
-                    business_type=business_type,
-                    usage_type=usage_type,
+            # 批内去重：路径含 (批次键, usage_type, 归属, md5) ⇒ 同路径即同一份
+            existing = File.objects.filter(
+                storage_path=rel_path, company_id=user.company_id
+            ).first()
+            if existing:
+                file = existing
+            else:
+                file = File.objects.create(
+                    company_id=user.company_id,
+                    organization_id=user.organization_id,
+                    filename=filename,
+                    size=file_size,
+                    md5=finally_md5,
+                    storage_path=rel_path,
+                    uploaded_by_id=user.id,
+                    owner_business_type=owner["owner_business_type"],
+                    owner_business_id=owner["owner_business_id"],
+                    usage_type=owner["usage_type"],
                 )
         
         # --- 清理临时目录 ---
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
         return {
-            **file.to_dict(),
+            **_attach_quota_warning(file.to_dict(), quota),
             "is_completed": True
         }
     except Exception as e:
@@ -257,36 +286,131 @@ def _handle_single_file_upload(
     business_type: str,
     usage_type: str = "unknown",
 ):
+    # --- 归属三元组先校验：归属是「这份资料为谁而创建」，必填且受控 ---
+    owner = _resolve_owner(business_type, business_id, usage_type)
+    uploaded_at = datetime.now()
+
+    # --- 期次封存：批次已归档就不再接受新文件上传 ---
+    batch_key = build_batch_key(uploaded_at=uploaded_at, company_id=user.company_id)
+    space_service.ensure_batch_open(user.company_id, batch_key)
+
     ext = _extract_ext(filename)
     md5 = calculate_md5(file)
-    
-    abs_path, rel_path = build_storage_path(tenant_slug, md5, ext, business_id, usage_type)
+
+    abs_path, rel_path = build_storage_path(
+        tenant_slug,
+        md5,
+        ext,
+        owner["owner_business_id"],
+        owner["usage_type"],
+        owner_business_type=owner["owner_business_type"],
+        uploaded_at=uploaded_at,
+        company_id=user.company_id,
+    )
+
+    # --- 配额校验（超限软拒 + 引导归档，仍允许上传）---
+    quota = _check_quota(user, owner, file.size)
 
     # --- 保存文件 ---
     with open(abs_path, "wb") as f:
         for chunk in file.chunks():
             f.write(chunk)
-    
+
+    # --- 批内去重：路径含 (批次键, usage_type, 归属, md5) ⇒ 同路径即同一份 ---
+    existing = File.objects.filter(
+        storage_path=rel_path, company_id=user.company_id
+    ).first()
+    if existing:
+        return _attach_quota_warning(existing.to_dict(), quota)
+
     file = File.objects.create(
         company_id=user.company_id,
         organization_id=user.organization_id,
         filename=filename,
-        type=_map_ext_to_usage(ext),
         size=file.size,
         md5=md5,
         storage_path=rel_path,
         uploaded_by_id=user.id,
+        owner_business_type=owner["owner_business_type"],
+        owner_business_id=owner["owner_business_id"],
+        usage_type=owner["usage_type"],
     )
-    
-    if business_id and business_type and usage_type:
-        FileReference.objects.create(
-            file_id=file.id,
-            business_id=business_id,
-            business_type=business_type,
-            usage_type=usage_type,
+
+    return _attach_quota_warning(file.to_dict(), quota)
+
+
+def _check_quota(user, owner: dict, incoming_size: int) -> dict:
+    """配额校验（三个维度，设计文档 §4.8）。
+
+    **在落库前算** —— 否则新文件已计入用量，会把「刚好到顶」误判成超限。
+    """
+    return space_service.check_quota(
+        company_id=user.company_id,
+        owner_business_type=owner["owner_business_type"],
+        owner_business_id=owner["owner_business_id"],
+        incoming_size=incoming_size or 0,
+    )
+
+
+def _attach_quota_warning(result: dict, quota: dict) -> dict:
+    """配额超限 ⇒ **软拒 + 引导归档**（仍允许上传，只给提示）。"""
+    if quota.get("exceeded"):
+        message = quota.get("message") or "配额将满"
+        if quota.get("suggestion"):
+            message = f"{message}；{quota['suggestion']}"
+        result["quota_warning"] = message
+    return result
+
+
+def _resolve_owner(business_type: str, business_id, usage_type: str) -> dict:
+    """解析并校验归属三元组。
+
+    归属 = 这份资料是为谁而创建的（唯一、不可变），因此四条约束钉在入口：
+    1. business_id 归一为整数（请求参数可能是字符串）
+    2. business_type 必须是已启用的归属对象类型（BusinessKind 受控枚举）
+    3. usage_type 必须是已启用的业务种类（UsageKind 受控枚举）
+    4. business_type 必须是该种类允许的归属对象类型
+
+    Returns:
+        dict: 可直接展开进 File 创建参数的归属字段
+    """
+    owner_id = _safe_int(business_id)
+    if owner_id is None:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, "business_id 必须为整数")
+
+    if not business_type:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, "business_type 不能为空")
+
+    business_kind = (
+        BusinessKind.objects.filter(code=business_type).first()
+        if business_type
+        else None
+    )
+    if not business_kind:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, f"未知归属对象类型: {business_type}")
+    if not business_kind.enabled:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, f"归属对象类型未启用: {business_type}")
+
+    kind = UsageKind.objects.filter(code=usage_type).first() if usage_type else None
+    if not kind:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, f"未知业务种类: {usage_type}")
+    if not kind.enabled:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, f"业务种类未启用: {usage_type}")
+
+    allowed = [
+        t.strip() for t in (kind.allowed_owner_types or "").split(",") if t.strip()
+    ]
+    if business_type not in allowed:
+        raise BizException(
+            ERROR_ILLEGAL_ARGUMENT,
+            f"业务种类 {kind.code} 不接受归属对象类型 {business_type}",
         )
-    
-    return file.to_dict()
+
+    return {
+        "owner_business_type": business_kind.code,
+        "owner_business_id": owner_id,
+        "usage_type": kind.code,
+    }
 
 
 def _safe_int(value) -> int | None:
@@ -303,21 +427,6 @@ def _extract_ext(filename: str) -> str:
         ext = filename.rsplit(".", 1)[-1].lower()
         return ext if re.fullmatch(r"[a-z0-9_-]+", ext) else "bin"
     return "bin"
-
-
-def _map_ext_to_usage(ext: str) -> str:
-    if ext in {"jpg", "jpeg", "png"}:
-        return "trial_photo"
-    elif ext in {"mp4", "mov"}:
-        return "trial_video"
-    elif ext == "pdf":
-        return "inspection_report"
-    elif ext == "txt":
-        return "moldflow_log"
-    elif ext == "ppt" or ext == "pptx":
-        return "moldflow_report"
-    else:
-        return "other_file"
 
 
 def _get_file_by_uuid(uuid: str) -> File | None:
@@ -357,9 +466,15 @@ def get_file_info(uuid: str, company_id: int | None, user_id: int) -> dict:
 
 
 def delete_file(uuid: str, company_id: int | None, user_id: int) -> dict:
-    """删除文件（仅限归属当前操作者的文件）。"""
+    """删除文件（仅限归属当前操作者的文件）。
+
+    删除走租户删除策略（设计文档 §4.5）：
+    - archive_only ⇒ 拒绝，提示改走归档流程
+    - delete_soft  ⇒ 软删 + 算 purge_at（保留期到点才清字节）
+    - delete_hard  ⇒ 软删 + 到期清字节（保留期为 0 ⇒ 立即清）
+    """
     file = _get_owned_file(uuid, company_id, user_id)
-    file.soft_delete()
+    return space_service.delete_by_policy(file, company_id)
 
 
 def get_file_list_by_business(
@@ -367,25 +482,53 @@ def get_file_list_by_business(
     business_id: str,
     business_type: str,
     usage_type: str,
+    include_history: bool = False,
 ):
     """获取文件列表。
 
-    业务关联存在 FileReference 中，通过 join File 表获取，
-    并用 File.company_id 过滤租户。
+    归属在 File 行上（owner_business_type / owner_business_id / usage_type），
+    租户隔离用 File.company_id 过滤。
+
+    - 归档过的文件仍可查（默认列表标注为「已归档」）
+    - 历史留存（归属对象已退场）的文件默认不展示，``include_history=True`` 才带上
     """
     if not business_id or not business_type or not usage_type:
         raise BizException(ERROR_ILLEGAL_ARGUMENT, "参数错误")
 
-    file_refs = FileReference.objects.filter(
-        business_id=business_id,
-        business_type=business_type,
-        usage_type=usage_type,
-        file__company_id=company_id,
-        file__is_deleted=False,
-    ).select_related("file")
+    owner_id = _safe_int(business_id)
+    if owner_id is None:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, "business_id 必须为整数")
 
-    data = [ref.file.to_dict() for ref in file_refs]
-    return {"files": data}
+    files = File.objects.filter(
+        company_id=company_id,
+        owner_business_type=business_type,
+        owner_business_id=owner_id,
+        usage_type=usage_type,
+        is_deleted=False,
+    )
+    if not include_history:
+        files = files.filter(is_historical=False)
+    files = files.order_by("id")
+
+    archived_ids = _archived_file_ids([f.id for f in files])
+    result = []
+    for f in files:
+        data = f.to_dict()
+        data["is_archived"] = f.id in archived_ids
+        result.append(data)
+
+    return {"files": result}
+
+
+def _archived_file_ids(file_ids) -> set:
+    """哪些文件已进归档包（有归档包索引 ⇒ 已归档）。"""
+    if not file_ids:
+        return set()
+    return set(
+        ArchivePackageIndex.objects.filter(file_id__in=list(file_ids)).values_list(
+            "file_id", flat=True
+        )
+    )
 
 
 # ============================================================
@@ -401,58 +544,6 @@ def download_file(company_id: int, tenant_slug: str, uuid: str, dispose_type: st
         raise BizException(ERROR_DATA_NOT_FOUND, "文件不存在或无权访问")
     
     return _serve_file(file, tenant_slug, dispose_type)
-
-
-def upload_single_file(uploaded_file, tenant_slug: str, storage_dir: str, file_category: str = "other_file"):
-    """
-    上传单个文件（不依赖 HttpRequest，供 Service 层直接调用）
-    
-    Args:
-        uploaded_file: Django UploadedFile 对象
-        tenant_slug: 租户标识
-        storage_dir: 存储目录（相对路径）
-        file_category: 文件类别
-        
-    Returns:
-        dict: 文件信息（含 uuid, storage_path 等）
-    """
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+", tenant_slug):
-        raise BizException(ERROR_ILLEGAL_ARGUMENT, f"Invalid tenant_slug: {tenant_slug!r}")
-    
-    filename = uploaded_file.name
-    ext = _extract_ext(filename)
-    md5 = calculate_md5(uploaded_file)
-    
-    # 构建存储路径
-    relative_path = os.path.join(storage_dir, f"{md5}.{ext}")
-    abs_path = os.path.join(settings.STORE_PATH, tenant_slug, relative_path)
-    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    
-    # 保存文件
-    with open(abs_path, "wb") as f:
-        for chunk in uploaded_file.chunks():
-            f.write(chunk)
-    
-    # 获取 tenant company 信息
-    from identity.models import Company
-    try:
-        company = Company.objects.get(tenant_slug=tenant_slug)
-    except Company.DoesNotExist:
-        os.remove(abs_path)
-        raise BizException(ERROR_DATA_NOT_FOUND, "租户不存在")
-    
-    # 创建文件记录
-    file = File.objects.create(
-        company_id=company.id,
-        organization_id=company.organization_id if hasattr(company, 'organization_id') else None,
-        filename=filename,
-        type=_map_ext_to_usage(ext),
-        size=uploaded_file.size,
-        md5=md5,
-        storage_path=relative_path,
-    )
-    
-    return file.to_dict()
 
 
 def download_file_by_token(tenant_slug: str, uuid: str, dispose_type: str = "attachment"):
@@ -510,14 +601,33 @@ def _serve_file(file: File, tenant_slug: str, dispose_type: str, mime_type: str 
     from django.utils.encoding import escape_uri_path
     
     # 构建文件路径
-    file_path = build_file_path(tenant_slug, file.storage_path)
+    direct_path = build_file_path(tenant_slug, file.storage_path)
+    file_path = direct_path
+    if not os.path.exists(file_path):
+        # 回落 1：按旧布局再试一次（存量文件字节未迁移时的保险）
+        legacy_rel = build_legacy_storage_path(
+            file.md5,
+            _extract_ext(file.filename),
+            file.owner_business_id,
+            file.usage_type,
+        )
+        if legacy_rel:
+            legacy_path = build_file_path(tenant_slug, legacy_rel)
+            if os.path.exists(legacy_path):
+                file_path = legacy_path
+    if not os.path.exists(file_path):
+        # 回落 2：从归档包里取回（归档 ≠ 不可用，设计文档 §4.3）
+        archived_path = space_service.resolve_archived_path(file, tenant_slug)
+        if archived_path:
+            file_path = archived_path
     if not os.path.exists(file_path):
         raise BizException(ERROR_DATA_NOT_FOUND, "文件不存在")
     
     content_type = mime_type or file.mime_type or "application/octet-stream"
-    
+
     # 根据环境选择返回方式
-    if settings.DEBUG:
+    # 回落路径（旧布局 / 归档包）不在 DB 的 storage_path 上 ⇒ 不能走 Nginx 代理，必须直吐字节
+    if settings.DEBUG or file_path != direct_path:
         # 开发环境：Django 直接返回文件
         return FileResponse(
             open(file_path, "rb"),
