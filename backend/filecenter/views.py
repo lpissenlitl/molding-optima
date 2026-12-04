@@ -12,12 +12,20 @@ class FileDetailView(BaseView):
     @method_decorator(require_login)
     def get(self, request, uuid):
         """获取文件信息。"""
-        return file_service.get_file_info(uuid=uuid)
+        return file_service.get_file_info(
+            uuid=uuid,
+            company_id=request.user.company_id,
+            user_id=request.user.id,
+        )
     
     @method_decorator(require_login)
     def delete(self, request, uuid):
         """删除文件。"""
-        return file_service.delete_file(uuid=uuid)
+        return file_service.delete_file(
+            uuid=uuid,
+            company_id=request.user.company_id,
+            user_id=request.user.id,
+        )
 
 
 class FileListView(BaseView):

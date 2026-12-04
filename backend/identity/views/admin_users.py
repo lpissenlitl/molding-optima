@@ -16,7 +16,9 @@ class AdminUserDetailView(BaseView):
     @method_decorator(require_admin)
     def get(self, request, user_id):
         """管理员获取用户详情。"""
-        return user_service.get_user_info(user_id=user_id)
+        return user_service.get_user_info(
+            user_id=user_id, company_id=request.user.company_id
+        )
     
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(UserSchema))

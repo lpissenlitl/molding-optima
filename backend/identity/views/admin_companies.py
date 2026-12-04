@@ -116,13 +116,17 @@ class AdminOrganizationListView(BaseView):
     @method_decorator(validate_parameters(OrganizationBatchUpdateSchema))
     def put(self, request, cleaned_data):
         """管理员批量更新组织。"""
-        return company_service.batch_update_organization_structure(**cleaned_data)
+        return company_service.batch_update_organization_structure(
+            company_id=request.user.company_id, **cleaned_data
+        )
     
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
         """管理员批量删除组织。"""
-        return company_service.batch_delete_organization(**cleaned_data)
+        return company_service.batch_delete_organization(
+            company_id=request.user.company_id, **cleaned_data
+        )
 
 
 class AdminOrganizationDetailView(BaseView):
@@ -130,15 +134,23 @@ class AdminOrganizationDetailView(BaseView):
     @method_decorator(require_admin)
     def get(self, request, organization_id):
         """管理员获取组织详情。"""
-        return company_service.get_organization_info(organization_id=organization_id)
+        return company_service.get_organization_info(
+            organization_id=organization_id, company_id=request.user.company_id
+        )
     
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(OrganizationSchema))
     def put(self, request, organization_id, cleaned_data):
         """管理员更新组织信息。"""
-        return company_service.update_organization_info(organization_id=organization_id, **cleaned_data)
+        return company_service.update_organization_info(
+            organization_id=organization_id,
+            company_id=request.user.company_id,
+            **cleaned_data
+        )
     
     @method_decorator(require_admin)
     def delete(self, request, organization_id):
         """管理员删除组织信息。"""
-        return company_service.delete_organization(organization_id=organization_id)
+        return company_service.delete_organization(
+            organization_id=organization_id, company_id=request.user.company_id
+        )

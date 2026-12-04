@@ -88,7 +88,17 @@ def update_injection_machine(company_id: int, injection_machine_id: int, **kwarg
         # 添加/更新注射单元
         for unit_kwargs in kwargs.get("injection_units", []):
             if unit_kwargs.get("id") is not None:
-                unit = InjectionUnit.objects.filter(pk=unit_kwargs["id"]).first()
+                # 射台归属以「所属机台」判定：InjectionUnit 自身无 company 字段，
+                # 限定 machine 即可阻断跨租户改挂 —— 机台已按 company_id 收敛。
+                # 跨租户 / 错机台的射台 id 按「不存在」处理（防枚举）。
+                unit_id = validate_pk(unit_kwargs["id"], "注射单元ID")
+                unit = InjectionUnit.objects.filter(
+                    pk=unit_id, machine=injection_machine
+                ).first()
+                if unit is None:
+                    raise BizException(
+                        ERROR_DATA_NOT_FOUND, f"注射单元不存在: id={unit_id}"
+                    )
                 unit.update_info(machine=injection_machine, **unit_kwargs)
             else:
                 InjectionUnit.create_with_check(machine=injection_machine, **unit_kwargs)

@@ -7,10 +7,18 @@
    - 建档 / 创建工艺条件：不得引用他人主数据
    - 工艺参数：跨租户读 / 改 / 删 / 克隆 / 列表 / 版本树全部不可达
    - 批量删除：只删本公司记录，他人记录静默跳过
+   - 射台（注射单元）：不得借他人射台 id 改挂到本公司机台
+   - identity 域（用户 / 角色 / 组织）：跨租户读 / 改 / 删 / 启停 / 批量删全部不可达，
+     且不得把用户绑到他人角色 / 组织（跨租户提权）
+   - 文件（filecenter）：跨租户读元信息 / 删文件不可达；
+     文件归属 = 本公司 或 本人上传（超管未接管时仍可管理本人上传的文件）
+   - 建档血缘：跨租户来源按「来源已删除」处理，不泄露他租户编号
 2. 超管未接管（company_id=None）⇒ 无可见数据
    - 主数据详情 / 工艺条件详情：按「不存在」处理
    - 工艺条件列表：返回空
    - 接管后（company_id=被接管公司）：正常可读
+   - identity 域：看不到任何租户用户 / 角色 / 组织
+     （层次口径：超管未接管不得处理租户业务信息）
 
 **为什么是 ``verify_`` 而不是 ``test_``**：仓库未启用 pytest-django
 ⇒ pytest 用例访问 DB 会被拦 ⇒ 连库的检查一律走本脚本（自带收集器 + 退出码）。
@@ -33,11 +41,20 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "_moldx.settings")
 django.setup()
 
 from extensions.exceptions import BizException  # noqa: E402
-from identity.models import Company  # noqa: E402
+from extensions.encrypt.pwdutils import hash_pwd  # noqa: E402
+from filecenter.models import File  # noqa: E402
+from filecenter.services import file_service  # noqa: E402
+from identity.models import Company, Organization, Role, User  # noqa: E402
+from identity.services import (  # noqa: E402
+    company_service,
+    role_service,
+    user_service,
+)
 from masterdata.models import (  # noqa: E402
     AuxiliaryEquipment,
     Filler,
     InjectionMoldingMachine,
+    InjectionUnit,
     Mold,
     Polymer,
     Project,
@@ -62,7 +79,7 @@ from process.services.parameter_initialize import ParameterInitializeService  # 
 
 
 def _build_tenant(tag: str) -> dict:
-    """造一个租户：公司 + 6 类主数据 + 一条带工艺参数的工艺条件。"""
+    """造一个租户：公司 + 6 类主数据 + 一条带工艺参数的工艺条件 + identity 域对象 + 射台。"""
     code = f"GUARD{tag}{uuid.uuid4().hex[:6].upper()}"
     company = Company.objects.create(name=f"__护栏租户{tag}__", code=code)
 
@@ -113,6 +130,76 @@ def _build_tenant(tag: str) -> dict:
         company=company,
     )
 
+    # 同租户派生档案：血缘指向本租户的上一条档案（血缘解析正向对照）
+    derived_condition = ProcessCondition.objects.create(
+        condition_no=f"{code}D",
+        status="draft",
+        origin_type="manual_creation",
+        mold=mold,
+        injection_machine=machine,
+        polymer=polymer,
+        company=company,
+    )
+    derived_parameter = ProcessParameter.objects.create(
+        process_condition=derived_condition,
+        param_source="manual",
+        company=company,
+        parent_param=parameter,
+    )
+
+    # identity 域：组织 / 角色 / 租户管理员 / 普通用户
+    organization = Organization.objects.create(
+        company=company,
+        name=f"护栏组织 {tag}",
+        code=f"{code}O",
+        org_type="department",
+        level=0,
+        path=f"/{code}O",
+        sort_order=1,
+    )
+    role = Role.objects.create(
+        company=company,
+        name=f"护栏角色 {tag}",
+        code=f"{code}R",
+        is_active=True,
+    )
+    admin_user = User.objects.create(
+        company=company,
+        organization=organization,
+        username=f"guard_admin_{tag}_{uuid.uuid4().hex[:6]}",
+        password=hash_pwd("Guard@123456"),
+        engineer_name=f"护栏管理员 {tag}",
+        is_active=True,
+        is_tenant_admin=True,
+    )
+    member_user = User.objects.create(
+        company=company,
+        organization=organization,
+        username=f"guard_member_{tag}_{uuid.uuid4().hex[:6]}",
+        password=hash_pwd("Guard@123456"),
+        engineer_name=f"护栏成员 {tag}",
+        is_active=True,
+    )
+
+    # 射台（注射单元）：挂在本公司机台上
+    unit = InjectionUnit.objects.create(
+        machine=machine,
+        unit_code=f"S{tag}",
+    )
+
+    # 文件：本公司文件（上传者为本公司管理员）
+    file_obj = File.objects.create(
+        company=company,
+        organization=organization,
+        filename=f"guard_{tag}.txt",
+        mime_type="text/plain",
+        type="document",
+        size=128,
+        md5=uuid.uuid4().hex,
+        storage_path=f"guard/{code}.txt",
+        uploaded_by=admin_user,
+    )
+
     return {
         "company": company,
         "project": project,
@@ -123,12 +210,78 @@ def _build_tenant(tag: str) -> dict:
         "filler": filler,
         "condition": condition,
         "parameter": parameter,
+        "derived_condition": derived_condition,
+        "derived_parameter": derived_parameter,
+        "organization": organization,
+        "role": role,
+        "admin_user": admin_user,
+        "member_user": member_user,
+        "unit": unit,
+        "file": file_obj,
     }
+
+
+def _build_platform_superuser() -> dict:
+    """造一个不属任何租户的平台超管 —— 用于校验「超管未接管」口径。"""
+    username = f"guard_super_{uuid.uuid4().hex[:8]}"
+    user = User.objects.create(
+        username=username,
+        password=hash_pwd("Guard@123456"),
+        engineer_name="护栏平台超管",
+        is_active=True,
+        is_staff=False,
+        is_superuser=True,
+    )
+    # 超管未接管时上传的文件：无租户归属，应仍由上传者本人管理
+    file_obj = File.objects.create(
+        company=None,
+        filename="guard_super.txt",
+        mime_type="text/plain",
+        type="document",
+        size=64,
+        md5=uuid.uuid4().hex,
+        storage_path="guard/super.txt",
+        uploaded_by=user,
+    )
+    return {"user": user, "username": username, "file": file_obj}
+
+
+def _build_cross_lineage(a: dict, b: dict) -> dict:
+    """造一条跨租户血缘：A 的派生档案指向 B 的参数。
+
+    绕过写入侧校验（写入侧已按租户拦截），
+    直接落库模拟脏数据 / 历史遗留数据，用于校验读取侧的防泄露。
+    """
+    code = f"GUARDX{uuid.uuid4().hex[:6].upper()}"
+    condition = ProcessCondition.objects.create(
+        condition_no=f"{code}C",
+        status="draft",
+        origin_type="manual_creation",
+        mold=a["mold"],
+        injection_machine=a["machine"],
+        polymer=a["polymer"],
+        company=a["company"],
+    )
+    parameter = ProcessParameter.objects.create(
+        process_condition=condition,
+        param_source="manual",
+        company=a["company"],
+        parent_param=b["parameter"],
+    )
+    return {"condition": condition, "parameter": parameter}
 
 
 def _cleanup(tenant: dict) -> None:
     """清掉本脚本造出来的记录（不留痕）。"""
     company_id = tenant["company"].id
+    # identity 域：先删引用方（User.organization / Organization.manager 均为 SET_NULL）
+    User.all_objects.filter(company_id=company_id).delete()
+    Role.all_objects.filter(company_id=company_id).delete()
+    Organization.all_objects.filter(company_id=company_id).delete()
+    # 射台：机台删除会 CASCADE 连带，显式清理更稳
+    InjectionUnit.objects.filter(machine__company_id=company_id).delete()
+    # 文件：uploaded_by 为 SET_NULL，显式清理更稳
+    File.all_objects.filter(company_id=company_id).delete()
     ProcessParameter.all_objects.filter(
         process_condition__company_id=company_id
     ).delete()
@@ -338,6 +491,349 @@ def _case_positive(a: dict, b: dict) -> None:
     print("[6] 正向对照：本租户可读 / 接管后只跟被接管租户 OK")
 
 
+def _case_injection_unit_cross_tenant(a: dict, b: dict) -> None:
+    """用例 7：A 租户改机台时传入 B 租户的射台 id ⇒ 拒绝，且 B 的射台未被改挂。"""
+    a_id = a["company"].id
+    b_unit = b["unit"]
+    original_code = b_unit.unit_code
+
+    try:
+        injection_service.update_injection_machine(
+            company_id=a_id,
+            injection_machine_id=a["machine"].id,
+            device_no=a["machine"].device_no,
+            injection_units=[{"id": b_unit.id, "unit_code": "HACKED"}],
+        )
+    except BizException as exc:
+        assert "不存在" in str(exc), f"跨租户改挂射台应按「不存在」处理, got {exc}"
+    else:
+        raise AssertionError("跨租户改挂射台应被拒绝")
+
+    b_unit.refresh_from_db()
+    assert b_unit.machine_id == b["machine"].id, "他人射台不应被改挂到本公司机台"
+    assert b_unit.unit_code == original_code, "他人射台不应被篡改"
+
+    # 不存在的射台 id：按「不存在」处理，不应抛 500
+    try:
+        injection_service.update_injection_machine(
+            company_id=a_id,
+            injection_machine_id=a["machine"].id,
+            device_no=a["machine"].device_no,
+            injection_units=[{"id": 999999999, "unit_code": "X"}],
+        )
+    except BizException as exc:
+        assert "不存在" in str(exc), f"非法射台 id 应按「不存在」处理, got {exc}"
+    else:
+        raise AssertionError("不存在的射台 id 应被拒绝")
+
+    # 正向对照：本租户射台可正常更新
+    a_unit = a["unit"]
+    injection_service.update_injection_machine(
+        company_id=a_id,
+        injection_machine_id=a["machine"].id,
+        device_no=a["machine"].device_no,
+        injection_units=[{"id": a_unit.id, "unit_code": "OWN1"}],
+    )
+    a_unit.refresh_from_db()
+    assert a_unit.unit_code == "OWN1", "本租户射台应能正常更新"
+    print("[7] 射台跨租户改挂被拒 / 他人射台未被篡改 / 非法 id 不 500 OK")
+
+
+def _case_identity_cross_tenant(a: dict, b: dict, platform_super: User) -> None:
+    """用例 8：identity 域（用户 / 角色 / 组织）跨租户读写一律拒绝。"""
+    a_id = a["company"].id
+    a_admin = a["admin_user"]
+    b_member = b["member_user"]
+
+    # --- 用户：读 ---
+    try:
+        user_service.get_user_info(user_id=b_member.id, company_id=a_id)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"跨租户读用户应按「不存在」处理, got {exc}"
+    else:
+        raise AssertionError("跨租户读用户应被拒绝")
+
+    # --- 用户：写（改 / 删 / 启停 / 重置密码）---
+    user_calls = (
+        ("改", lambda: user_service.update_user_info(
+            operator=a_admin, user_id=b_member.id, engineer_name="HACK")),
+        ("删", lambda: user_service.delete_user(
+            operator=a_admin, user_id=b_member.id)),
+        ("启用", lambda: user_service.enable_user(
+            operator=a_admin, user_id=b_member.id)),
+        ("禁用", lambda: user_service.disable_user(
+            operator=a_admin, user_id=b_member.id)),
+        ("重置密码", lambda: user_service.reset_password(
+            operator=a_admin, user_id=b_member.id, password="Guard@123456")),
+    )
+    for label, call in user_calls:
+        try:
+            call()
+        except BizException as exc:
+            assert "不存在" in str(exc), \
+                f"跨租户{label}用户应按「不存在」处理, got {exc}"
+        else:
+            raise AssertionError(f"跨租户{label}用户应被拒绝")
+
+    b_member.refresh_from_db()
+    assert b_member.engineer_name != "HACK", "跨租户改写不应落库"
+    assert b_member.is_active, "跨租户禁用不应生效"
+    assert not b_member.is_deleted, "跨租户删除不应软删他人用户"
+
+    # --- 批量删除只作用本公司 ---
+    assert user_service.batch_delete_user(
+        a_admin, [b_member.id]) == 0, "批量删除不应删到他人用户"
+    b_member.refresh_from_db()
+    assert not b_member.is_deleted, "批量删除不应软删他人用户"
+
+    # --- 跨租户绑定角色（提权）---
+    try:
+        user_service.update_user_info(
+            operator=a_admin, user_id=a["member_user"].id, roles=[b["role"].id]
+        )
+    except BizException as exc:
+        assert "角色不存在" in str(exc), f"跨租户绑定角色应被拒绝, got {exc}"
+    else:
+        raise AssertionError("跨租户绑定角色应被拒绝")
+    assert not b["role"].belong_users.filter(
+        id=a["member_user"].id).exists(), "不应绑上他人角色"
+
+    # --- 跨租户绑定组织 ---
+    try:
+        user_service.update_user_info(
+            operator=a_admin,
+            user_id=a["member_user"].id,
+            extra_accessible_orgs=[b["organization"].id],
+        )
+    except BizException as exc:
+        assert "组织不存在" in str(exc), f"跨租户绑定组织应被拒绝, got {exc}"
+    else:
+        raise AssertionError("跨租户绑定组织应被拒绝")
+
+    # --- 建用户指定外租户组织 ---
+    try:
+        user_service.create_user(
+            operator=a_admin,
+            organization_id=b["organization"].id,
+            username=f"guard_x_{uuid.uuid4().hex[:8]}",
+            password="Guard@123456",
+        )
+    except BizException as exc:
+        assert "组织不存在" in str(exc), f"建用户指定外租户组织应被拒绝, got {exc}"
+    else:
+        raise AssertionError("建用户指定外租户组织应被拒绝")
+
+    # --- 角色 ---
+    role_calls = (
+        ("读", lambda: role_service.get_role_info(
+            role_id=b["role"].id, company_id=a_id)),
+        ("改", lambda: role_service.update_role_info(
+            role_id=b["role"].id, company_id=a_id, name="HACK")),
+        ("启用", lambda: role_service.enable_role(
+            role_id=b["role"].id, company_id=a_id)),
+        ("禁用", lambda: role_service.disable_role(
+            role_id=b["role"].id, company_id=a_id)),
+        ("删", lambda: role_service.delete_role(
+            role_id=b["role"].id, company_id=a_id)),
+    )
+    for label, call in role_calls:
+        try:
+            call()
+        except BizException as exc:
+            assert "不存在" in str(exc), \
+                f"跨租户{label}角色应按「不存在」处理, got {exc}"
+        else:
+            raise AssertionError(f"跨租户{label}角色应被拒绝")
+
+    b["role"].refresh_from_db()
+    assert b["role"].name != "HACK", "跨租户改写不应落库"
+    assert b["role"].is_active, "跨租户禁用不应生效"
+    assert not b["role"].is_deleted, "跨租户删除不应软删他人角色"
+    assert role_service.batch_delete_role(
+        [b["role"].id], a_id) == 0, "批量删除不应删到他人角色"
+
+    # --- 组织 ---
+    org_calls = (
+        ("读", lambda: company_service.get_organization_info(
+            organization_id=b["organization"].id, company_id=a_id)),
+        ("改", lambda: company_service.update_organization_info(
+            organization_id=b["organization"].id, company_id=a_id, name="HACK")),
+        ("删", lambda: company_service.delete_organization(
+            organization_id=b["organization"].id, company_id=a_id)),
+    )
+    for label, call in org_calls:
+        try:
+            call()
+        except BizException as exc:
+            assert "不存在" in str(exc), \
+                f"跨租户{label}组织应按「不存在」处理, got {exc}"
+        else:
+            raise AssertionError(f"跨租户{label}组织应被拒绝")
+
+    b["organization"].refresh_from_db()
+    assert b["organization"].name != "HACK", "跨租户改写不应落库"
+    assert not b["organization"].is_deleted, "跨租户删除不应软删他人组织"
+    assert company_service.batch_delete_organization(
+        [b["organization"].id], a_id) == 0, "批量删除不应删到他人组织"
+
+    # --- 建组织挂外租户父节点 ---
+    try:
+        company_service.create_organization(
+            operator=a_admin,
+            company_id=a_id,
+            name="HACK组织",
+            code=f"HACK{uuid.uuid4().hex[:6].upper()}",
+            parent_id=b["organization"].id,
+        )
+    except BizException as exc:
+        assert "父组织不存在" in str(exc), f"建组织挂外租户父节点应被拒绝, got {exc}"
+    else:
+        raise AssertionError("建组织挂外租户父节点应被拒绝")
+
+    # --- 超管未接管（company_id=None）：看不到任何租户用户 / 角色 / 组织 ---
+    try:
+        user_service.get_user_info(user_id=b_member.id, company_id=None)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"超管未接管应查不到用户, got {exc}"
+    else:
+        raise AssertionError("超管未接管不应看到租户用户")
+
+    total, items = user_service.get_user_list(company_id=None)
+    assert all(item.get("company_id") is None for item in items), \
+        "超管未接管时用户列表不应出现任何租户用户"
+    assert all(item["id"] != b_member.id for item in items), \
+        "超管未接管不应看到他人用户"
+
+    try:
+        role_service.get_role_info(role_id=b["role"].id, company_id=None)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"超管未接管应查不到角色, got {exc}"
+    else:
+        raise AssertionError("超管未接管不应看到租户角色")
+
+    try:
+        company_service.get_organization_info(
+            organization_id=b["organization"].id, company_id=None)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"超管未接管应查不到组织, got {exc}"
+    else:
+        raise AssertionError("超管未接管不应看到租户组织")
+
+    # --- 超管未接管不得借 parent_id 把组织建到租户下 ---
+    try:
+        company_service.create_organization(
+            operator=platform_super,
+            name="HACK组织",
+            code=f"HACK{uuid.uuid4().hex[:6].upper()}",
+            parent_id=b["organization"].id,
+        )
+    except BizException as exc:
+        assert "公司不存在" in str(exc), f"超管未接管不应建组织到租户下, got {exc}"
+    else:
+        raise AssertionError("超管未接管不应把组织建到租户下")
+
+    # --- 正向对照：本租户可读 ---
+    assert user_service.get_user_info(
+        user_id=a["member_user"].id, company_id=a_id
+    )["id"] == a["member_user"].id, "本租户应能读到自己的用户"
+    assert role_service.get_role_info(
+        role_id=a["role"].id, company_id=a_id
+    )["id"] == a["role"].id, "本租户应能读到自己的角色"
+    assert company_service.get_organization_info(
+        organization_id=a["organization"].id, company_id=a_id
+    )["id"] == a["organization"].id, "本租户应能读到自己的组织"
+    print("[8] identity 域（用户 / 角色 / 组织）跨租户读写全部拒绝 OK")
+
+
+def _case_lineage_cross_tenant(a: dict, b: dict) -> None:
+    """用例 9：跨租户血缘不泄露他租户的参数编号 / 条件编号。"""
+    a_id = a["company"].id
+    b_id = b["company"].id
+    cross = a["cross"]
+
+    result = parameter_service.resolve_lineage_source(
+        cross["condition"], company_id=a_id)
+    assert result is not None, "跨租户血缘应落入「来源已删除」形态而非无来源"
+    assert result["is_deleted"] is True, "跨租户血缘应按「来源已删除」处理"
+    assert result["parameter_no"] is None, "不应泄露他租户的参数编号"
+    assert result["condition_no"] is None, "不应泄露他租户的条件编号"
+
+    # 超管未接管：同样不泄露
+    result_none = parameter_service.resolve_lineage_source(
+        cross["condition"], company_id=None)
+    assert result_none is not None and result_none["is_deleted"] is True, \
+        "超管未接管不应看到血缘来源"
+    assert result_none["parameter_no"] is None, "超管未接管不应泄露参数编号"
+    assert result_none["condition_no"] is None, "超管未接管不应泄露条件编号"
+
+    # 正向对照：同租户血缘可解析
+    same = parameter_service.resolve_lineage_source(
+        a["derived_condition"], company_id=a_id)
+    assert same is not None, "同租户血缘应可解析"
+    assert same["condition_id"] == a["condition"].id, "同租户血缘应指向源档案"
+    assert same["parameter_no"] == a["parameter"].parameter_no, \
+        "同租户血缘应返回源参数编号"
+
+    other = parameter_service.resolve_lineage_source(
+        b["derived_condition"], company_id=b_id)
+    assert other is not None and other["condition_id"] == b["condition"].id, \
+        "本租户应能解析自己的血缘"
+    print("[9] 跨租户血缘不泄露他租户编号 / 超管未接管同样不泄露 OK")
+
+
+def _case_file_cross_tenant(a: dict, b: dict, platform_super: dict) -> None:
+    """用例 10：文件元信息 / 删除按归属隔离 —— 跨租户不可读、不可删。"""
+    a_id = a["company"].id
+    a_member = a["member_user"]
+    b_file = b["file"]
+
+    # --- 跨租户读元信息 ---
+    try:
+        file_service.get_file_info(
+            uuid=str(b_file.uuid), company_id=a_id, user_id=a_member.id)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"跨租户读文件信息应按「不存在」处理, got {exc}"
+    else:
+        raise AssertionError("跨租户读文件信息应被拒绝")
+
+    # --- 跨租户删除 ---
+    try:
+        file_service.delete_file(
+            uuid=str(b_file.uuid), company_id=a_id, user_id=a_member.id)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"跨租户删文件应按「不存在」处理, got {exc}"
+    else:
+        raise AssertionError("跨租户删文件应被拒绝")
+
+    b_file.refresh_from_db()
+    assert not b_file.is_deleted, "跨租户删除不应软删他人文件"
+
+    # --- 超管未接管：看不到租户文件 ---
+    super_user = platform_super["user"]
+    try:
+        file_service.get_file_info(
+            uuid=str(b_file.uuid), company_id=None, user_id=super_user.id)
+    except BizException as exc:
+        assert "不存在" in str(exc), f"超管未接管应查不到租户文件, got {exc}"
+    else:
+        raise AssertionError("超管未接管不应看到租户文件")
+
+    # --- 超管未接管：仍可管理本人上传的文件（无租户归属）---
+    own = file_service.get_file_info(
+        uuid=str(platform_super["file"].uuid),
+        company_id=None,
+        user_id=super_user.id,
+    )
+    assert own["id"] == platform_super["file"].id, \
+        "超管未接管应能读到本人上传的文件"
+
+    # --- 正向对照：本租户可读 ---
+    info = file_service.get_file_info(
+        uuid=str(a["file"].uuid), company_id=a_id, user_id=a_member.id)
+    assert info["id"] == a["file"].id, "本租户应能读到本公司的文件"
+    print("[10] 文件跨租户读 / 删均不可达 / 本人上传的文件仍可管理 OK")
+
+
 def main():
     print("=" * 70)
     print("租户隔离验证（连真实 DB）")
@@ -345,6 +841,9 @@ def main():
 
     tenant_a = _build_tenant("A")
     tenant_b = _build_tenant("B")
+    platform_super = _build_platform_superuser()
+    # 跨租户血缘脏数据：需两个租户都造完后才能建
+    tenant_a["cross"] = _build_cross_lineage(tenant_a, tenant_b)
     print(f"租户 A: company_id={tenant_a['company'].id}")
     print(f"租户 B: company_id={tenant_b['company'].id}")
 
@@ -354,11 +853,17 @@ def main():
         _case_create_condition_cross_tenant(tenant_a, tenant_b)
         _case_parameter_cross_tenant(tenant_a, tenant_b)
         _case_batch_delete_cross_tenant(tenant_a, tenant_b)
+        _case_injection_unit_cross_tenant(tenant_a, tenant_b)
+        _case_identity_cross_tenant(tenant_a, tenant_b, platform_super["user"])
+        _case_lineage_cross_tenant(tenant_a, tenant_b)
+        _case_file_cross_tenant(tenant_a, tenant_b, platform_super)
         _case_superuser_without_assume(tenant_a, tenant_b)
         _case_positive(tenant_a, tenant_b)
     finally:
         for tenant in (tenant_a, tenant_b):
             _cleanup(tenant)
+        File.all_objects.filter(uploaded_by=platform_super["user"]).delete()
+        User.all_objects.filter(username=platform_super["username"]).delete()
         print("[清理] 已清掉本次造出的公司与记录")
 
     print("\n=== verify_tenant_isolation PASSED ===")

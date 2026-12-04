@@ -289,23 +289,48 @@ def create_organization(
     sort_order: int = None,
     is_active: bool = True
 ):
-    """创建组织。"""
+    """创建组织。
+
+    租户归属：显式传入的 company_id 优先（平台建租户流程），
+    否则取操作者所在租户。父组织必须与目标租户一致，
+    否则可把组织挂到其他租户的父节点下。
+
+    归属租户**不回落到父组织的租户**：否则超管未接管（company_id=None）
+    能借 parent_id 把组织建到任意租户下，违反「超管未接管不得处理租户业务信息」
+    的层次口径。
+    """
+    parent = None
+    if parent_id is not None:
+        parent = Organization.objects.filter(id=parent_id).first()
+        if not parent:
+            raise BizException(ERROR_ORGANIZATION_PARENT_NOT_EXISTS)
+
     if not company_id:
-        if parent_id is not None:
-            company_id = Organization.objects.filter(id=parent_id).first().company_id
-        else:
-            raise BizException(ERROR_COMPANY_NOT_FOUND)
+        company_id = operator.company_id
+    if not company_id:
+        raise BizException(ERROR_COMPANY_NOT_FOUND)
+    # 操作者已绑定租户时，只能在该租户下建组织（租户管理员不得跨租户建组织）。
+    # 超管属平台级角色：建租户流程（create_company）本就以新公司为目标租户，
+    # 其接管入口在 API 层已限定为「当前接管的租户」（view 层传 request.user.company_id）。
+    if (
+        operator.company_id
+        and operator.company_id != company_id
+        and not operator.is_superuser
+    ):
+        raise BizException(
+            ERROR_USER_PERMISSION_DENIED, "无权在其他租户下创建组织"
+        )
+    if parent is not None and parent.company_id != company_id:
+        raise BizException(ERROR_ORGANIZATION_NOT_FOUND, f"父组织不存在: id={parent_id}")
+
     name, code = validate_organization_info(company_id, name, code)
-    
+
     # 无 parent_id 时为根节点，否则为子组织节点
-    if parent_id is None:
+    if parent is None:
         level = 0
         path = f'/{code}'
         sort_order = 1
     else:
-        parent = Organization.objects.filter(id=parent_id).first()
-        if not parent:
-            raise BizException(ERROR_ORGANIZATION_PARENT_NOT_EXISTS)
         if parent.level is not None:
             level = parent.level + 1
         else:
@@ -356,24 +381,32 @@ def get_list_of_organization(
     ]
 
 
-def _get_organization_by_id(organization_id: int):
-    """根据组织 ID 获取组织对象。"""
+def _get_organization_by_id(organization_id: int, company_id: int):
+    """根据组织 ID 获取组织对象。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    company_id 为 None（超管未接管）时按 company_id IS NULL 过滤，
+    即看不到任何租户组织，与列表端点行为一致。
+    """
     organization_id = validate_pk(organization_id, "组织ID")
-    organization = Organization.objects.filter(id=organization_id).first()
+    organization = Organization.objects.filter(
+        id=organization_id, company_id=company_id
+    ).first()
     if organization is None:
         raise BizException(ERROR_ORGANIZATION_NOT_FOUND)
     return organization
 
 
-def get_organization_info(organization_id: int):
+def get_organization_info(organization_id: int, company_id: int):
     """根据组织 ID 获取组织信息。"""
-    organization = _get_organization_by_id(organization_id)
+    organization = _get_organization_by_id(organization_id, company_id)
     return organization.to_dict()
 
 
-def update_organization_info(organization_id: int, **kwargs):
+def update_organization_info(organization_id: int, company_id: int, **kwargs):
     """更新组织信息。"""
-    organization = _get_organization_by_id(organization_id)
+    organization = _get_organization_by_id(organization_id, company_id)
     name = kwargs.get("name")
     code = kwargs.get("code")
     name, code = validate_organization_info(
@@ -398,12 +431,12 @@ def update_organization_info(organization_id: int, **kwargs):
     organization.update_info(**kwargs)
 
 
-def batch_update_organization_structure(org_list: list):
+def batch_update_organization_structure(org_list: list, company_id: int):
     """批量更新组织结构。"""
-    resort_organizations(org_list)
+    resort_organizations(org_list, company_id)
 
 
-def resort_organizations(org_list: list):
+def resort_organizations(org_list: list, company_id: int):
     """
     重新排序组织（批量更新）
     params:
@@ -419,12 +452,11 @@ def resort_organizations(org_list: list):
     # 所有待更新的 org_id，构建 map：org_id -> org
     org_ids = { item["id"] for item in org_list }
     
-    # 获取涉及到的 parent_id，构建 map：parent_id -> parent
-    parent_ids = { item["parent_id"] for item in org_list if item["parent_id"] }
-
     # 合并要查询的对象，获取查询对象
+    parent_ids = { item["parent_id"] for item in org_list if item["parent_id"] }
     all_ids = org_ids | parent_ids
-    all_orgs = Organization.objects.filter(id__in=all_ids).all()
+    # 按所在租户过滤：跨租户的组织 id 不参与更新（查不到即视为不存在）
+    all_orgs = Organization.objects.filter(id__in=all_ids, company_id=company_id).all()
     org_map = { org.id: org for org in all_orgs }
 
     # 构建要更新的组织信息
@@ -453,9 +485,9 @@ def resort_organizations(org_list: list):
     Organization.objects.bulk_update(organizations, ["parent_id", "sort_order", "path"])
 
     
-def delete_organization(organization_id: int):
+def delete_organization(organization_id: int, company_id: int):
     """删除组织（软删除）。"""
-    organization = _get_organization_by_id(organization_id)
+    organization = _get_organization_by_id(organization_id, company_id)
     organization.soft_delete()
 
 
@@ -496,7 +528,12 @@ def get_organization_tree(company_id: int):
     return construct_organization_tree(root_org)  
 
 
-def batch_delete_organization(ids: list):
-    """批量删除组织。"""
+def batch_delete_organization(ids: list, company_id: int):
+    """批量删除组织。
+
+    按所在租户过滤：跨租户的组织 id 不会被删除。
+    """
     ids = validate_id_list(ids, "组织 ID 列表")
-    return Organization.objects.filter(id__in=ids).update(is_deleted=True, deleted_at=datetime.now())
+    return Organization.objects.filter(
+        id__in=ids, company_id=company_id
+    ).update(is_deleted=True, deleted_at=datetime.now())

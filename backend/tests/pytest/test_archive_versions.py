@@ -257,7 +257,9 @@ def test_update_record_allows_active_version(masterdata, archive):
 
 def test_lineage_is_none_without_external_source(archive):
     """链首无 parent ⇒ 无外部源头（手工新建 / 导入）。"""
-    assert resolve_lineage_source(archive["condition"]) is None
+    assert resolve_lineage_source(
+        archive["condition"], company_id=archive["condition"].company_id
+    ) is None
 
 
 def test_lineage_resolves_cross_condition_source(masterdata, archive):
@@ -265,7 +267,7 @@ def test_lineage_resolves_cross_condition_source(masterdata, archive):
     source_param = archive["v1"]
     derived = _create_archive(masterdata, parent_parameter_id=source_param.id)
 
-    lineage = resolve_lineage_source(derived)
+    lineage = resolve_lineage_source(derived, company_id=masterdata["company"].id)
     assert lineage is not None, lineage
     assert lineage["condition_id"] == archive["condition"].id, lineage
     assert lineage["parameter_id"] == source_param.id, lineage
@@ -279,7 +281,7 @@ def test_lineage_reports_deleted_source(masterdata, archive):
 
     source_param.soft_delete()
 
-    lineage = resolve_lineage_source(derived)
+    lineage = resolve_lineage_source(derived, company_id=masterdata["company"].id)
     assert lineage is not None, lineage
     assert lineage["is_deleted"] is True, lineage
     assert lineage["parameter_id"] == source_param.id, lineage

@@ -211,27 +211,35 @@ def get_permission_tree(company_id: int, tier_level: int, user_permissions: list
     )
 
 
-def _get_role_by_id(role_id: int) -> Role:
-    """根据角色 ID 获取角色。"""
+def _get_role_by_id(role_id: int, company_id: int) -> Role:
+    """根据角色 ID 获取角色。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    company_id 为 None（超管未接管）时按 company_id IS NULL 过滤，
+    即看不到任何租户角色，与列表端点行为一致。
+    """
     role_id = validate_pk(role_id, "role_id")
-    role = Role.objects.filter(id=role_id).prefetch_related('permissions').first()
+    role = Role.objects.filter(
+        id=role_id, company_id=company_id
+    ).prefetch_related('permissions').first()
     if not role:
         raise BizException(ERROR_ROLE_NOT_FOUND)
     return role
 
 
-def get_role_info(role_id: int) -> dict:
+def get_role_info(role_id: int, company_id: int) -> dict:
     """获取角色信息。"""
-    role = _get_role_by_id(role_id)
+    role = _get_role_by_id(role_id, company_id)
     return {
         **role.to_dict(),
         "permission_codes": role.get_permissions(),
     }
 
 
-def update_role_info(role_id: int, **kwargs):
+def update_role_info(role_id: int, company_id: int, **kwargs):
     """更新角色信息。"""
-    role = _get_role_by_id(role_id)
+    role = _get_role_by_id(role_id, company_id)
     if "name" in kwargs or "code" in kwargs:
         name = kwargs.get("name")
         code = kwargs.get("code")
@@ -247,23 +255,23 @@ def update_role_info(role_id: int, **kwargs):
         role.set_permissions(kwargs.get("permission_codes"))
 
 
-def enable_role(role_id: int):
+def enable_role(role_id: int, company_id: int):
     """启用角色。"""
-    role = _get_role_by_id(role_id)
+    role = _get_role_by_id(role_id, company_id)
     role.is_active = True
     role.save()
 
 
-def disable_role(role_id: int):
+def disable_role(role_id: int, company_id: int):
     """禁用角色。"""
-    role = _get_role_by_id(role_id)
+    role = _get_role_by_id(role_id, company_id)
     role.is_active = False
     role.save()
 
 
-def delete_role(role_id: int):
+def delete_role(role_id: int, company_id: int):
     """删除角色。"""
-    role = _get_role_by_id(role_id)
+    role = _get_role_by_id(role_id, company_id)
     role.soft_delete()
 
 
@@ -294,11 +302,15 @@ def get_role_list(
     return total, results
 
 
-def batch_delete_role(ids: list):
-    """批量删除角色。"""
+def batch_delete_role(ids: list, company_id: int):
+    """批量删除角色。
+
+    按所在租户过滤：跨租户的角色 id 不会被删除。
+    """
     ids = validate_id_list(ids, "角色 ID 列表")
     return Role.objects.filter(
-        id__in=ids, 
+        id__in=ids,
+        company_id=company_id,
         is_deleted=False
     ).update(
         is_deleted=True, 

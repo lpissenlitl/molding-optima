@@ -279,13 +279,20 @@ def logout(user: User, token: str):
     Token.objects.filter(user=user, token=token).update(is_revoked=True, revoked_at=datetime.now())
 
 
-def _get_user_by_id(user_id: int) -> User:
-    """根据用户 ID 获取用户。"""
+def _get_user_by_id(user_id: int, company_id: int) -> User:
+    """根据用户 ID 获取用户。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    company_id 为 None（超管未接管）时按 company_id IS NULL 过滤，
+    即看不到任何租户用户，与列表端点行为一致。
+    """
     user_id = validate_pk(user_id, "user_id")
 
     # 预加载用户企业、组织、角色、访问信息
     user = User.objects.filter(
-        id=user_id
+        id=user_id,
+        company_id=company_id,
     ).select_related(
         "company", "organization"
     ).prefetch_related(
@@ -298,28 +305,30 @@ def _get_user_by_id(user_id: int) -> User:
     return user
 
 
-def get_user_info(user_id: int) -> dict:
-    """
-    根据用户 ID 获取用户信息（排除 password 字段），包含外键和多对多关系数据。
-    """
-    target = _get_user_by_id(user_id)
-
-    user_dict = { 
+def _build_user_dict(target: User) -> dict:
+    """组装用户信息字典（排除 password 字段），含外键和多对多关系数据。"""
+    return {
         **target.to_dict(
-            exclude=["password", "is_deleted"], 
+            exclude=["password", "is_deleted"],
             include_m2m=True, include_rvs=True
         ),
         "permissions": target.get_permissions(),
         "company_name": target.company.name if target.company else None,
         "company_code": target.company.code if target.company else None,
     }
-    return user_dict
+
+
+def get_user_info(user_id: int, company_id: int) -> dict:
+    """
+    根据用户 ID 获取用户信息（排除 password 字段），包含外键和多对多关系数据。
+    """
+    return _build_user_dict(_get_user_by_id(user_id, company_id))
 
 
 @transaction.atomic
 def update_user_info(operator: User, user_id: int, **kwargs):
     """更新用户信息（支持部分字段更新）。"""
-    target = _get_user_by_id(user_id)
+    target = _get_user_by_id(user_id, operator.company_id)
     kwargs.pop("password") if "password" in kwargs else None
     target.update_info(**kwargs)
     
@@ -336,13 +345,17 @@ def update_user_info(operator: User, user_id: int, **kwargs):
 
 def delete_user(operator: User, user_id: int):
     """管理员删除用户（软删除）。"""
-    target = _get_user_by_id(user_id)
+    target = _get_user_by_id(user_id, operator.company_id)
     target.soft_delete()
 
 
 def _bind_user_to_roles(user: User, role_ids: list):
-    """绑定用户到角色。"""
-    roles = Role.objects.filter(id__in=role_ids)
+    """绑定用户到角色。
+
+    角色归属以**用户所属租户**判定：跨租户的角色 id 不允许绑定，
+    否则租户管理员可把用户挂到其他租户的角色上（提权）。
+    """
+    roles = Role.objects.filter(id__in=role_ids, company_id=user.company_id)
     if len(roles) != len(role_ids):
         missing = set(role_ids) - set(roles.values_list('id', flat=True))
         raise BizException(ERROR_ROLE_NOT_FOUND, list(missing))
@@ -350,8 +363,11 @@ def _bind_user_to_roles(user: User, role_ids: list):
 
 
 def _bind_user_to_organizations(user: User, org_ids: list):
-    """绑定用户到数据访问。"""
-    organizations = Organization.objects.filter(id__in=org_ids)
+    """绑定用户到数据访问。
+
+    组织归属以**用户所属租户**判定：跨租户的组织 id 不允许绑定。
+    """
+    organizations = Organization.objects.filter(id__in=org_ids, company_id=user.company_id)
     if len(organizations) != len(org_ids):
         missing = set(org_ids) - set(organizations.values_list('id', flat=True))
         raise BizException(ERROR_ORGANIZATION_NOT_FOUND, list(missing))
@@ -359,11 +375,19 @@ def _bind_user_to_organizations(user: User, org_ids: list):
 
 
 def create_user(operator: User, **kwargs):
-    """创建用户（通常由管理员调用）。"""
-    organization = Organization.objects.filter(id=kwargs["organization_id"]).first()
-    company_id = organization.company_id if organization else operator.company_id
+    """创建用户（通常由管理员调用）。
 
-    return register_user(company_id=company_id, **kwargs)
+    目标组织必须属于操作者所在租户：否则可把用户创建到其他租户下。
+    """
+    organization = Organization.objects.filter(
+        id=kwargs["organization_id"], company_id=operator.company_id
+    ).first()
+    if organization is None:
+        raise BizException(
+            ERROR_ORGANIZATION_NOT_FOUND, f"组织不存在: id={kwargs['organization_id']}"
+        )
+
+    return register_user(company_id=organization.company_id, **kwargs)
 
 
 def get_user_list(
@@ -408,10 +432,14 @@ def get_user_list(
 
 
 def batch_delete_user(user: User, ids: list):
-    """批量删除用户（软删除）。"""
+    """批量删除用户（软删除）。
+
+    按操作者所在租户过滤：跨租户的用户 id 不会被删除。
+    """
     ids = validate_id_list(ids, "用户 ID 列表")
     return User.objects.filter(
-        id__in=ids, 
+        id__in=ids,
+        company_id=user.company_id,
         is_deleted=False
     ).update(
         is_deleted=True, 
@@ -421,13 +449,13 @@ def batch_delete_user(user: User, ids: list):
 
 def enable_user(operator: User, user_id: int):
     """管理员启用用户。"""
-    target = _get_user_by_id(user_id)
+    _get_user_by_id(user_id, operator.company_id)
     update_user_info(operator, user_id, is_active=True)
 
 
 def disable_user(operator: User, user_id: int):
     """管理员禁用用户。"""
-    target = _get_user_by_id(user_id)
+    _get_user_by_id(user_id, operator.company_id)
     update_user_info(operator, user_id, is_active=False)
 
 
@@ -444,20 +472,25 @@ def _set_password(user: User, password: str):
 
 def reset_password(operator: User, user_id: int, password: str):
     """管理员重置用户密码。"""
-    obj_user = _get_user_by_id(user_id)
+    obj_user = _get_user_by_id(user_id, operator.company_id)
     password = password or generate_random_password()
     _set_password(obj_user, password)
     return password
 
 
 def get_profile(user: User) -> dict:
-    """获取当前用户信息。"""
-    return get_user_info(user.id)
+    """获取当前用户信息。
+
+    自助场景：直接用传入的用户对象，不走按 id 取数（避免租户过滤误伤本人）。
+    """
+    return _build_user_dict(user)
 
 
 def update_profile(user: User, **kwargs):
-    """更新当前用户信息（支持部分字段更新）。"""
-    user = _get_user_by_id(user.id)
+    """更新当前用户信息（支持部分字段更新）。
+
+    自助场景：直接用传入的用户对象，不走按 id 取数（避免租户过滤误伤本人）。
+    """
     UPDATABLE_FIELDS = [
         "engineer_name", "email", "phone"
     ]

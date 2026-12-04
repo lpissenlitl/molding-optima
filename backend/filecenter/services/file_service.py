@@ -1,5 +1,6 @@
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.db import transaction
+from django.db.models import Q
 from utils.objects import safe_get
 from utils.upload import calculate_md5
 from utils.http import querydict_to_dict_with_type_convert
@@ -327,19 +328,37 @@ def _get_file_by_uuid(uuid: str) -> File | None:
     return file
     
 
+def _get_owned_file(uuid: str, company_id: int | None, user_id: int) -> File:
+    """获取归属当前操作者的文件。
+
+    归属判定：本公司（租户内）文件，或本人上传的文件。
+    超管未接管（company_id 为空）时没有租户上下文，只允许取本人上传的文件，
+    否则未接管状态下上传的文件将无人能管理。
+    """
+    files = File.objects.filter(uuid=uuid)
+    if company_id is not None:
+        files = files.filter(Q(company_id=company_id) | Q(uploaded_by_id=user_id))
+    else:
+        files = files.filter(uploaded_by_id=user_id)
+    file = files.first()
+    if not file:
+        raise BizException(ERROR_DATA_NOT_FOUND, "文件信息不存在")
+    return file
+
+
 # ============================================================
 # 文件查询 / 删除
 # ============================================================
 
-def get_file_info(uuid: str) -> dict:
-    """获取文件信息。"""
-    file = _get_file_by_uuid(uuid)
+def get_file_info(uuid: str, company_id: int | None, user_id: int) -> dict:
+    """获取文件信息（仅限归属当前操作者的文件）。"""
+    file = _get_owned_file(uuid, company_id, user_id)
     return file.to_dict()
 
 
-def delete_file(uuid: str) -> dict:
-    """删除文件。"""
-    file = _get_file_by_uuid(uuid)
+def delete_file(uuid: str, company_id: int | None, user_id: int) -> dict:
+    """删除文件（仅限归属当前操作者的文件）。"""
+    file = _get_owned_file(uuid, company_id, user_id)
     file.soft_delete()
 
 

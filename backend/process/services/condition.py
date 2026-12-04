@@ -1107,7 +1107,7 @@ def get_condition_with_parameter_list(condition_id: int, company_id: int = None)
     return {
         "condition": condition.to_dict(),
         "active_parameter_id": active_id,
-        "lineage": resolve_lineage_source(condition),
+        "lineage": resolve_lineage_source(condition, company_id=company_id),
         "parameters": parameter_items,
     }
 

@@ -276,7 +276,7 @@ def resolve_latest_parameter(condition: ProcessCondition) -> ProcessParameter | 
     return qs.order_by("-created_at", "-id").first()
 
 
-def resolve_lineage_source(condition: ProcessCondition) -> dict | None:
+def resolve_lineage_source(condition: ProcessCondition, company_id: int = None) -> dict | None:
     """解析某 condition 的建档血缘来源。
 
     口径：链首的 parent_param 属于**另一条** condition 时即建档来源
@@ -284,6 +284,10 @@ def resolve_lineage_source(condition: ProcessCondition) -> dict | None:
 
     软删兜底：源行被软删后仍要能看出「来源存在但已删除」，
     因此统一走 all_objects 查询，查不到时按「已删除」返回，不冒充无来源。
+
+    租户归属：来源参数必须属于当前租户。跨租户按「查不到」处理
+    （与写入侧 _get_lineage_source_parameter 的租户校验同口径）；
+    company_id 为 None（超管未接管）时无可见来源。
     """
     first = resolve_first_parameter(condition)
     if first is None:
@@ -292,7 +296,12 @@ def resolve_lineage_source(condition: ProcessCondition) -> dict | None:
     if not parent_id:
         return None
 
-    parent = ProcessParameter.all_objects.filter(id=parent_id).first()
+    parent = None
+    if company_id is not None:
+        parent = ProcessParameter.all_objects.filter(
+            id=parent_id,
+            process_condition__company_id=company_id,
+        ).first()
     if parent is None:
         return {
             "condition_id": None,

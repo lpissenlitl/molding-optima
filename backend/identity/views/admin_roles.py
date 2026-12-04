@@ -15,16 +15,22 @@ class AdminRoleDetailView(BaseView):
     
     @method_decorator(require_admin)
     def get(self, request, role_id):
-        return role_service.get_role_info(role_id=role_id)
+        return role_service.get_role_info(
+            role_id=role_id, company_id=request.user.company_id
+        )
     
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(RoleSchema))
     def put(self, request, role_id, cleaned_data):
-        return role_service.update_role_info(role_id=role_id, **cleaned_data)
+        return role_service.update_role_info(
+            role_id=role_id, company_id=request.user.company_id, **cleaned_data
+        )
     
     @method_decorator(require_admin)
     def delete(self, request, role_id):
-        return role_service.delete_role(role_id=role_id)
+        return role_service.delete_role(
+            role_id=role_id, company_id=request.user.company_id
+        )
         
 
 class AdminRoleListView(BaseView):
@@ -52,7 +58,9 @@ class AdminRoleListView(BaseView):
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
         """管理员批量删除角色。"""
-        return role_service.batch_delete_role(**cleaned_data)
+        return role_service.batch_delete_role(
+            company_id=request.user.company_id, **cleaned_data
+        )
 
 
 class AdminRoleEnableView(BaseView):
@@ -60,7 +68,9 @@ class AdminRoleEnableView(BaseView):
     @method_decorator(require_admin)
     def put(self, request, role_id):
         """启用角色。"""
-        return role_service.enable_role(role_id=role_id)
+        return role_service.enable_role(
+            role_id=role_id, company_id=request.user.company_id
+        )
 
 
 class AdminRoleDisableView(BaseView):
@@ -68,7 +78,9 @@ class AdminRoleDisableView(BaseView):
     @method_decorator(require_admin)
     def put(self, request, role_id):
         """禁用角色。"""
-        return role_service.disable_role(role_id=role_id)
+        return role_service.disable_role(
+            role_id=role_id, company_id=request.user.company_id
+        )
 
 
 class AdminRolePermissionTreeView(BaseView):
