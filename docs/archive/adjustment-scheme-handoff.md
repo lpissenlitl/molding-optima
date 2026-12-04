@@ -2,9 +2,9 @@
 
 > **性质**：**交接稿（过程稿）** —— 供下一轮对话接续用；接手后即归档到 `docs/archive/`。
 >
-> **现行口径不在本文** —— L2 策略口径看 [`tuning-strategy.md`](tuning-strategy.md)；
-> 端到端链路与缺口清单看 [`optimize.md`](optimize.md)；未决口径看
-> [`open-questions.md`](open-questions.md)。本文只说「这一轮改了什么」与「下一轮从哪接」。
+> **现行口径不在本文** —— L2 策略口径看 [`tuning-strategy.md`](../tuning-strategy.md)；
+> 端到端链路与缺口清单看 [`optimize.md`](../optimize.md)；未决口径看
+> [`open-questions.md`](../open-questions.md)。本文只说「这一轮改了什么」与「下一轮从哪接」。
 >
 > ⚠️ **本文中「未拍板 / 待定 / 建议」的部分是讨论稿，不是执行计划** ——
 > 未经用户拍板不得据此实施。
@@ -139,7 +139,7 @@ backend/process/services/optimize_chain/
 ### 2.3 场景清单（`priority` 升序，命中取第一条）
 
 ⚠️ **本节原有一份「9 条」的场景表已过时** —— 条数、优先集字段名（``preferred_params`` → 现为 ``knob_chain``）、
-禁入清单名与内容均已失效 ⇒ **现行清单见 [`tuning-strategy.md`](tuning-strategy.md) §2.5**（完整 **19** 条，
+禁入清单名与内容均已失效 ⇒ **现行清单见 [`tuning-strategy.md`](../tuning-strategy.md) §2.5**（完整 **19** 条，
 含每条的命中条件 / 白名单与旋钮链 / 口径）；真相源是源码 `decide_adjustment.py::SCENARIO_STRATEGIES`。
 本文件是交接稿，**不重复维护**那份清单。
 
@@ -223,10 +223,10 @@ backend/process/services/optimize_chain/
 - `satisfied` 恒不触发（§2.4）⇒ 要不要补判据源。
 - `in_any` 运算符零场景引用（保留能力，删前要问）。
 
-**遗留未处理**：`docs/open-questions.md` 的「调机思维链 · 环节模型与待办」段与
-`docs/archive/tuning-thinking-chain.md` 几乎逐字重复 —— 活文档版**更不完整**但
-**待办状态更新**（T3/T4/T6/T7/T9 仍在跟踪）⇒ 不能直接删。处置方案（删副本 + 迁待办 /
-删副本不迁 / 保留并标注）**未拍板**。
+**遗留未处理（已结项 · 2026-12-04）**：`docs/open-questions.md` 的「调机思维链 · 环节模型与待办」段与
+`docs/archive/tuning-thinking-chain.md` 几乎逐字重复。处置结果：**副本已删** ——
+活文档版的待办清单现为 T1~T16（状态已追平并超越副本的 T1~T9），
+待办以 `docs/open-questions.md` 为唯一登记处。
 
 ---
 

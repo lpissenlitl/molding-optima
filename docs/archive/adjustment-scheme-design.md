@@ -2,10 +2,10 @@
 
 > **状态：讨论稿，未拍板。**
 >
-> 本稿是 [`adjustment-scheme-handoff.md`](adjustment-scheme-handoff.md) 的续篇 —— 那份是上一轮的交接，本份记录本轮讨论的结论与待办。
+> 本稿是 [`archive/adjustment-scheme-handoff.md`](adjustment-scheme-handoff.md) 的续篇 —— 那份是上一轮的交接，本份记录本轮讨论的结论与待办。
 >
 > **本稿不写"应该怎样"的口径，只写"已经核实的"与"提议的"。**
-> 拍板后的口径移入 [`tuning-strategy.md`](tuning-strategy.md)；本稿届时归档到 `docs/archive/`。
+> 拍板后的口径移入 [`tuning-strategy.md`](../tuning-strategy.md)；本稿届时归档到 `docs/archive/`。
 
 ---
 
@@ -1007,7 +1007,7 @@ hold_time = max(hold_time_min, min(raw, family_hold_time_max))
 |---|---|
 | **不抽压力 / 速度** | 保压压力走**规则库**（L1 给的是增量方向）；保压速度走**设备上限校验**（L4）⇒ 二者不需要「重新推理」 |
 | **删死代码 `_calc_hold_time`** | 旧版 GATE_* 兜底公式，**零调用点** ⇒ 删除 ⇒ 保压时间不再有两份公式 |
-| **不留转发层** | 7 个 helper **直接搬走**（符合 `adjustment-scheme-handoff.md` L35「不存在转发层」） |
+| **不留转发层** | 7 个 helper **直接搬走**（符合 `archive/adjustment-scheme-handoff.md` L35「不存在转发层」） |
 | **入参用 dataclass** | 字段 9 个 >「参数 ≤ 5」红线 ⇒ `HoldingTimeInput` 承载（与第 1 步 `AdjustmentContext` 一致） |
 | **初始化改调** | **公式只有一份** ⇒ 初始化侧改为调 `derive_holding_time`（行为不变，用 `verify_hold_time_smoke.py` 回归） |
 

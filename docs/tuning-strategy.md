@@ -454,7 +454,7 @@ L3 解算行程目标走底座 `anchors.read_weights`。
 ⚠️ **输入形态已收敛成 context dataclass**（2026-11-27 拍板，**第 1 步已实施**）：
 `collect_fields(ctx)` / `build_adjustment_scheme(recommendations, ctx)` ——
 落点 `optimize_chain/context.py::AdjustmentContext`（零 ORM 纯 dataclass）。
-契约细节见 [`adjustment-scheme-design.md`](adjustment-scheme-design.md) §12.8.1（讨论稿）。
+契约细节见 **§2.8.3**（本节是签名契约的唯一真相源）。
 
 **L2 入口的五步**（`build_adjustment_scheme`，与函数 docstring 一致）：
 
@@ -478,6 +478,45 @@ L3 解算行程目标走底座 `anchors.read_weights`。
 场景条件仍能命中（条件只写缺陷码）⇒ 位置**当前不进决策** ⇒ 错配由后端落诊断观测，不在本层拦截。
 
 ⇒ 完整的位置契约（组定义 / 候选生成 / 诊断 / 只读接口）见 [`optimize.md`](optimize.md) §九。
+
+#### 2.8.3 裁决输入的签名契约：context dataclass（2026-11-27 拍板，**已实施**）
+
+> **落点**：`optimize_chain/context.py` —— `AdjustmentHistory`（上一轮三件套）＋
+> `AdjustmentContext`（L2 完整输入），**零 ORM 的纯 dataclass**、`frozen=True`
+> （不 import model / Django ⇒ L2 侧可离线推理、可单测）。
+
+**为什么收敛**：入口原本 3 参 / 4 参，加历史轴原料即撞
+`code-structure-standard.md` §4.5「参数 ≤ 5」与 §4.3 第 7 条 ⇒ **不继续加散参**。
+
+**字段**（实际实现）：
+
+| 类型 | 字段 | 内容 |
+|---|---|---|
+| `AdjustmentHistory` | `advised_params` | 上一轮**实际落地**的参数（退阶的事实来源）|
+| | `defect` | 上一轮的**现象**（合格态无缺陷 ⇒ `None`）|
+| | `action` | 上一轮的**动作**（参数名 → `{before, after, direction}`）|
+| `AdjustmentContext` | `feedback` | 已整理的缺陷反馈（含 `defect_selection` 留痕）|
+| | `mold_info` | 模具上下文（`total_product_weight` 等）|
+| | `machine_info` | 机台能力（可设定上限等）|
+| | `current_params` | 当前参数现值（业务字段名 → 现值）|
+| | `holding_plan` | 保压时间计划（各段目标保压时间）—— 「补保压」场景的目标值来源；`None` ⇒ 该场景不适用 |
+| | `history` | 上一轮三件套（见上）|
+
+**入口签名**（两个函数都 ≤ 2 参）：
+
+```python
+def collect_fields(ctx: AdjustmentContext) -> Dict[str, Any]: ...
+def build_adjustment_scheme(
+    recommendations: List[Dict[str, Any]],
+    ctx: AdjustmentContext,
+) -> AdjustmentScheme: ...
+```
+
+**编排层取数落点**：`parameter_optimize.py::_load_adjustment_history(parent_param, feedback)`
+—— 「上一轮」= **本次提交反馈的那一轮**（第 N 轮）；取不到的部分留空 ⇒
+字段取值表里对应的键**根本不存在** ⇒ 条件引用不到 ⇒ 不命中。
+
+**纯推理入口**（`optimize_from_provided`，无父轮）⇒ 历史三件套传空 ⇒ 相关条件不命中。
 
 ### 2.9 场景守卫：保压判据与初始化口径
 
@@ -556,7 +595,7 @@ L3 解算行程目标走底座 `anchors.read_weights`。
 `holding_enable_first`（保压未开启 ⇒ 把保压开起来）由守卫二选一 ⇒ 优先级 22 排在
 `shrinking_first`(20) 之后，只是让「保压已开启」那轮不留多余的守卫记录，不影响命中结果。
 
-**落地实测**：`adjustment-scheme-design.md` §12.12（口径表 + 四层落点 + 验收数字）。
+**落地实测**：`archive/adjustment-scheme-design.md` §12.12（口径表 + 四层落点 + 验收数字）。
 
 ---
 
