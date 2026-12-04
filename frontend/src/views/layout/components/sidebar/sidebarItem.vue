@@ -262,7 +262,8 @@ const toggleOpen = () => {
 
   &__title {
     flex: 1;
-    line-height: 1;
+    // 用 1.5 而非 1，行盒留足中文墨迹高度，配合 overflow: hidden 才不会削顶削底
+    line-height: 1.5;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

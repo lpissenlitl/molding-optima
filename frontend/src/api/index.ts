@@ -225,6 +225,17 @@ export const processRecordParameterList = (conditionId: number) =>
 export const processRecordParameterTree = (conditionId: number) =>
   request({ url: `/api/processes/records/${conditionId}/parameter-tree/`, method: 'get' })
 
+/** 追加档案新版本（基于某版调整）：新版本自动成为该档案的当前使用版 */
+export const processRecordParameterAppend = (conditionId: number, data: object) =>
+  request({ url: `/api/processes/records/${conditionId}/parameters/`, method: 'post', data })
+
+/** 调机归档：把某一轮**合格**调机结果另建为独立工艺档案（origin_type=tuning_archive）
+ *  - 源轮次必须已保存评价且评价为「合格」（后端强制，档案只收合格工艺）
+ *  - 新档案首版沿用源轮次落库值，血缘指向源轮次
+ */
+export const processArchiveFromTuning = (data: object) =>
+  request({ url: `/api/processes/records/actions/archive/`, method: 'post', data })
+
 /** 获取某 condition 下的调机历史（时间线）：一个 parameter = 一轮调机，响应 {condition, count, history[]}，后端按 created_at 倒序（最新一轮在数组头部） */
 
 export const processRecordHistory = (conditionId: number) =>
@@ -256,6 +267,8 @@ export interface TuningRoundFeedback {
     groups: any[]
     /** 是否被采纳（训练标签：标签=变差时后端置 False） */
     adopted?: boolean | null
+    /** 落选说明（场景码 ⇒ 原因）—— 本轮没走的那些调机场景及原因 */
+    decision_notes?: string[]
   }
 }
 
@@ -278,9 +291,35 @@ export interface TuningRoundItem {
 
 // ---- algorithms 段（业务专属 API）----
 
-/** 工艺参数移植：把 source parameter 移植到 target machine */
-export const processTransplant = (data: { source_parameter_id: number; target_machine_spec: any }) =>
+/** 工艺参数移植入参：源工艺参数 + 目标机台（含射台序号） */
+export interface TransplantRequestPayload {
+  /** 源工艺参数 id（ProcessParameter 主键） */
+  source_parameter_id: number
+  /** 目标机台 id（InjectionMoldingMachine 主键） */
+  target_machine_id: number
+  /** 目标机台的射台序号（多射台机台用，默认 0） */
+  target_injection_index?: number
+  /** 源参数人工修正（flat 字段名 → 值）：部分覆盖库里的档案参数，换算按修正后的源参数进行 */
+  source_parameter?: ProcessParameterFlat
+}
+
+/** 工艺参数移植并落库入参：在换算入参基础上增加越限策略与目标参数人工修正 */
+export interface TransplantSaveRequestPayload extends TransplantRequestPayload {
+  /** 越限时是否直接拒绝落库（默认 false：只报不拒，仅在结果中标记越限项） */
+  strict?: boolean
+  /** 目标参数人工修正（flat 字段名 → 值）：部分覆盖换算结果，未出现的字段沿用换算结果 */
+  target_parameter?: ProcessParameterFlat
+}
+
+/** 工艺参数移植：把 source parameter 按目标机台规格换算，不落库 */
+
+export const processTransplant = (data: TransplantRequestPayload) =>
   request({ url: '/api/processes/algorithms/transplant/', method: 'post', data })
+
+/** 工艺参数移植并落库：换算后写入 draft 状态的工艺条件（condition + parameter + tuning 三件套） */
+
+export const processTransplantAndSave = (data: TransplantSaveRequestPayload) =>
+  request({ url: '/api/processes/algorithms/transplant/save/', method: 'post', data })
 
 /** 工艺参数初始化（Mode B：基于 masterdata ID 算法生成 + 落库），返回 condition / parameter（落库后的完整对象） */
 

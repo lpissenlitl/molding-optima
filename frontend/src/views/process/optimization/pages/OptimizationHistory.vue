@@ -128,6 +128,7 @@ import ProcessSearchForm from '@/views/process/library/components/ProcessSearchF
 import { processRecordMethod, processRecordHistory } from '@/api'
 import type { TuningRoundItem } from '@/api'
 import { conditionStatusLabel, conditionStatusTagType } from '@/views/process/shared/condition-status'
+import { originLabel } from '@/views/process/shared/process-const'
 import TuningHistoryDrawer from '../components/TuningHistoryDrawer.vue'
 
 // 类型
@@ -169,21 +170,6 @@ const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '塑料简称', prop: 'polymer_abbreviation', minWidth: 110, align: 'center', sortable: true, tooltip: true, filterable: false },
   { visible: true, label: '创建时间', prop: 'created_at', minWidth: 170, align: 'center', sortable: true, tooltip: true, filterable: false },
 ])
-
-// 标签转换
-const ORIGIN_MAP: Record<string, string> = {
-  manual_creation: '手工新建',
-  template_based: '基于模板',
-  ai_recommendation: 'AI 推荐',
-  doe_experiment: 'DOE 实验',
-  legacy_import: '历史导入',
-  equipment_capture: '设备捕获',
-  process_transplant: '工艺移植',
-}
-
-function originLabel(o: string) {
-  return ORIGIN_MAP[o] ?? o
-}
 
 // 列表数据加载
 async function fetchList() {

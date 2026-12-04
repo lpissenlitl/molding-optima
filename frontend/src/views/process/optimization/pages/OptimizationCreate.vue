@@ -41,7 +41,7 @@
                   </span>
                   <el-tag v-if="isRoundSealed" size="small" type="info">
                     <AppIcon icon="mdi:lock-outline" style="margin-right: 2px;" />
-                    已归档
+                    已封存
                   </el-tag>
                   <el-tag v-else size="small" type="warning">未评价</el-tag>
                 </div>
@@ -75,7 +75,7 @@
                 </div>
                 <div v-if="isRoundSealed" class="round-sealed-hint">
                   <AppIcon icon="mdi:lock-outline" />
-                  该轮参数已归档（是当时实际使用的工艺，属历史事实，不可修改）；评价仍可修改，
+                  该轮参数已封存（是当时实际使用的工艺，属历史事实，不可修改）；评价仍可修改，
                   需要调整参数请「以此轮为基线开新轮」。
                 </div>
                 <TuningParameterPanel
@@ -146,7 +146,8 @@
                   v-model:tuning-result="activeRound.feedback.tuning_result"
                   :has-comparison="activeRound.type !== 'initial'"
                   :defect-keywords="defectKeywords"
-                  :position-keywords="positionKeywords"
+                  :inj-stg="currentInjectionStage"
+                  :hold-stg="currentHoldingStage"
                   :keywords-loaded="keywordsLoaded"
                 />
               </div>
@@ -163,6 +164,7 @@
 
     <div v-if="loaded" class="form-actions">
       <!-- 按钮配色语义：success=开新工艺 / warning=迭代优化 / plain=辅助 / primary=主操作 -->
+      <!-- 归档与保存的区别：保存 = 记下本轮试模结论（留在调机链路）；归档 = 把这轮合格工艺存成可复用的档案 -->
       <el-button
         type="success"
         :loading="initial_loading"
@@ -179,7 +181,7 @@
         @click="getOptimizedProcess"
       >
         <AppIcon icon="mdi:tune" style="margin-right: 4px;" />
-        {{ isRoundSealed ? '基于本轮重新优化' : '获取优化工艺' }}
+        获取优化工艺
       </el-button>
       <el-button @click="toggleCondition">
         <AppIcon
@@ -192,6 +194,20 @@
         <el-icon style="margin-right: 4px"><RefreshLeft /></el-icon>
         重置优化页面
       </el-button>
+      <el-tooltip :content="archive_block_reason ?? ''" placement="top">
+        <span>
+          <el-button
+            type="primary"
+            plain
+            :loading="archive_loading"
+            :disabled="!!archive_block_reason"
+            @click="archiveToArchive"
+          >
+            <AppIcon icon="mdi:archive-arrow-down-outline" style="margin-right: 4px;" />
+            归档当前工艺
+          </el-button>
+        </span>
+      </el-tooltip>
       <el-button
         type="primary"
         :loading="save_loading"
@@ -199,7 +215,7 @@
         @click="onSubmit"
       >
         <el-icon style="margin-right: 4px"><Check /></el-icon>
-        保存当前工艺
+        保存本轮结果
       </el-button>
     </div>
   </div>
@@ -207,7 +223,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { RefreshLeft, Check } from '@element-plus/icons-vue'
 import { settingProcessForm } from '@/constants/process-const'
@@ -220,6 +236,7 @@ import {
   tuningFeedback,
   processRecordHistory,
   processConditionDetail,
+  processArchiveFromTuning,
 } from '@/api/index'
 import type { TuningRoundItem } from '@/api/index'
 import type { RuleKeyword } from '@/types/rule'
@@ -316,7 +333,7 @@ function makeRound(type: 'initial' | 'optimized' | 'manual' = 'initial') {
     created_at: new Date(now).toISOString(),
     parameter_id: null as number | null,
     seq_idx: null as number | null,
-    /** 该轮是否已归档（已落库评价 ⇒ 参数锁死，只能只读查看） */
+    /** 该轮是否已封存（已落库评价 ⇒ 参数锁死，只能只读查看） */
     sealed: false,
     parameter: structuredClone(settingProcessForm) as any,
     // 该轮自身的算法建议（Recommendation 锚在该轮参数上；历史轮次回显时从后端还原）
@@ -338,6 +355,18 @@ const form = reactive({
 const activeRound = computed(() =>
   form.rounds.find((r) => r.id === form.active_round_id) ?? null,
 )
+
+/** 当前轮注射段数：缺陷位置的充填序候选按它截断上界 */
+const currentInjectionStage = computed<number | null>(() => {
+  const flat = parameterToFlat(activeRound.value?.parameter)
+  return flat.inj_stg ?? null
+})
+
+/** 当前轮保压段数：缺陷位置的保压序候选按它截断上界 */
+const currentHoldingStage = computed<number | null>(() => {
+  const flat = parameterToFlat(activeRound.value?.parameter)
+  return flat.hold_stg ?? null
+})
 
 /**
  * 当前轮是否「合格」：合格态产品没有缺陷 ⇒ 缺陷驱动引擎零产出，
@@ -396,6 +425,19 @@ const isRoundSealed = computed(() => activeRound.value?.sealed === true)
 /** 实际只读态：归档轮强制只读，用户开关只能进一步收紧（不能解锁归档轮） */
 const isParameterReadonly = computed(() => isProcessReadonly.value || isRoundSealed.value)
 
+/**
+ * 归档前置条件（返回不可归档的原因；null = 可归档）
+ * - 口径：只有「已保存评价 + 评价为合格」的轮次才能归档（档案只收合格工艺）
+ * - 与后端一致：后端会再校验一次，这里只是提示层
+ */
+const archive_block_reason = computed<string | null>(() => {
+  if (!activeRound.value) return '请先选择调机轮次'
+  if (activeRound.value.parameter_id == null) return '当前轮还没有工艺参数'
+  if (!isRoundSealed.value) return '请先保存本轮试模结果'
+  if (!isQualifiedResult.value) return '只有评价为「合格」的轮次才能归档为工艺档案'
+  return null
+})
+
 /** 只读/编辑开关（归档轮下开关禁用，此函数不会被触发） */
 function toggleReadonly(value: boolean) {
   isProcessReadonly.value = value
@@ -405,13 +447,13 @@ const clone_loading = ref(false)
 
 const loaded = ref(false)
 const save_loading = ref(false)
+const archive_loading = ref(false)
 const initial_loading = ref(false)
 const optimize_loading = ref(false)
 const conditionRef = ref<InstanceType<typeof ProcessCondition> | null>(null)
 
 /** 缺陷类 keyword 列表（后端 listRuleKeywords 未支持 category 过滤，前端拉全量后 filter） */
 const defectKeywords = ref<RuleKeyword[]>([])
-const positionKeywords = ref<RuleKeyword[]>([])
 const keywordsLoaded = ref(false)
 
 async function loadDefectKeywords() {
@@ -423,11 +465,9 @@ async function loadDefectKeywords() {
     defectKeywords.value = items.filter(
       k => k.category === 'defect' && k.keyword_name !== DEFECTFREE_KEYWORD_NAME,
     )
-    positionKeywords.value = items.filter(k => k.category === 'defect_position')
   } catch {
     // 拦截器已统一 toast，这里只恢复兜底状态
     defectKeywords.value = []
-    positionKeywords.value = []
   } finally {
     keywordsLoaded.value = true
   }
@@ -441,6 +481,7 @@ function toggleCondition() {
 // 数据加载
 
 const route = useRoute()
+const router = useRouter()
 
 /** 解析 URL 上的 condition_id（「继续调机」入口：/process/optimization?condition_id=123） */
 function resolveConditionId(): number | null {
@@ -503,6 +544,8 @@ async function restoreFromServer(conditionId: number): Promise<boolean> {
             source_round_id: item.id,
             adopted: item.tuning.suggestion.adopted ?? null,
             groups: item.tuning.suggestion.groups ?? [],
+            // 落选说明：本轮没走的那些调机场景及原因（历史回显也有）
+            decision_notes: item.tuning.suggestion.decision_notes ?? [],
           }
         : null,
       feedback: {
@@ -751,8 +794,12 @@ async function getOptimizedProcess() {
     // 工艺参数：嵌套 form → flat（算法契约源头就是 flat）
     // - 没改参数则不传（service 从 ORM 反查 parent_param）
     // - 改了就传 flat dict（后端校验「至少一个工艺字段」，空 dict 会在 HTTP 边界报错而非污染 baseline）
+    // - 归档轮参数锁死（参数即历史事实）⇒ 不传，与 onSubmit 同口径，
+    //   让后端直接以库里的本轮参数作基线
     const flatParameter = parameterToFlat(activeRound.value?.parameter)
-    const parameterPayload = isEmptyFlatParameter(flatParameter) ? undefined : flatParameter
+    const parameterPayload = isRoundSealed.value
+      ? undefined
+      : (isEmptyFlatParameter(flatParameter) ? undefined : flatParameter)
 
     const result: any = await processOptimizationInfer({
       condition_id: form.condition.id,
@@ -794,6 +841,10 @@ async function getOptimizedProcess() {
         source_round_id: newRound.id,
         adopted: null,  // 未确认（待本轮填 effective/ineffective 后自动变更）
         groups: inferData.suggestion.groups,
+        // 落选说明：本轮没走的那些调机场景及原因（当轮响应才有）
+        decision_notes: inferData.suggestion.decision_notes ?? [],
+        // 4M 归因：场景级根因判断（当轮响应才有；历史回显无 —— 归因未落库）
+        attribution: inferData.suggestion.attribution ?? undefined,
       }
     }
 
@@ -840,9 +891,9 @@ async function onSubmit() {
     if (res?.status === 0) {
       const created = res.data?.created
       if (res.data?.parameter_locked) {
-        ElMessage.warning('该轮参数已归档，仅保存了试模评价')
+        ElMessage.warning('该轮参数已封存，仅保存了试模评价')
       } else {
-        // 落库评价后该轮即归档（参数锁死），同步本地标记让参数区立即变只读
+        // 落库评价后该轮即封存（参数锁死），同步本地标记让参数区立即变只读
         activeRound.value.sealed = true
         ElMessage.success(created ? '已保存当前试模结果' : '已更新当前试模结果')
       }
@@ -854,6 +905,66 @@ async function onSubmit() {
     // 拦截器已统一 toast
   } finally {
     save_loading.value = false
+  }
+}
+
+/**
+ * 归档为工艺档案：把当前轮的合格工艺另存为一条**独立档案**
+ * - 与「保存本轮结果」的区别：保存 = 记下本轮试模结论（留在调机链路）；归档 = 存进工艺档案库（可被移植取数）
+ * - 档案身份（模具 / 机台 / 材料 / 射次 / 射台）继承当前调机档；参数由后端沿用源轮次落库值
+ * - 归档不设次数限制：同一轮可反复归档，每次生成一条独立档案（不标记、不去重）
+ * - 成功后跳转工艺档案列表（调机草稿留在 sessionStorage，回来可继续）
+ */
+async function archiveToArchive() {
+  const reason = archive_block_reason.value
+  if (reason) {
+    ElMessage.warning(reason)
+    return
+  }
+  const round = activeRound.value
+  const parameter_id = round?.parameter_id
+  if (!round || parameter_id == null) {
+    ElMessage.warning('当前轮未绑定工艺参数')
+    return
+  }
+
+  const round_label = round.seq_idx != null ? `第 ${round.seq_idx} 轮` : '当前轮'
+  try {
+    await ElMessageBox.confirm(
+      `将把${round_label}的合格工艺另存为一条独立的工艺档案。档案进入工艺档案库（可被移植取数、继续追加版本），调机链路不受影响。是否继续？`,
+      '归档当前工艺',
+      { type: 'info' },
+    )
+  } catch {
+    return
+  }
+
+  const c: any = form.condition ?? {}
+  archive_loading.value = true
+  try {
+    const res: any = await processArchiveFromTuning({
+      source_parameter_id: parameter_id,
+      condition: {
+        mold_id: c.mold_id ?? c.mold_info?.id ?? null,
+        shot_index: Number(c.shot_index ?? 0),
+        injection_machine_id: c.injection_machine_id ?? c.machine_info?.id ?? null,
+        injection_index: Number(c.injection_index ?? 0),
+        polymer_id: c.polymer_id ?? c.polymer_info?.id ?? null,
+      },
+    })
+    if (res?.status === 0) {
+      const no = res.data?.condition_no
+      ElMessage.success(
+        no ? `已归档为工艺档案（${no}），正在跳转工艺档案列表` : '已归档为工艺档案，正在跳转工艺档案列表',
+      )
+      router.push('/process/library')
+    } else {
+      ElMessage.error(res?.msg || '归档失败，请稍后重试')
+    }
+  } catch {
+    // 拦截器已统一 toast
+  } finally {
+    archive_loading.value = false
   }
 }
 
@@ -884,8 +995,18 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
+/* 底部操作栏在窄屏 / 浏览器高缩放下的适配
+   - 6 个按钮（min-width 100px + gap 12px）所需宽度超过可用宽度时，固定底栏靠右对齐会把
+     最左侧按钮挤出可视区（点击不到）；允许换行后全部按钮保持可见
+   - 底部留白同步加大：单行底栏高 ~56px，两行高 ~96px，96px 留白会在两行时遮住页面末尾 */
+.form-actions {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
 .optimization-create {
-  padding: 16px 16px 96px;
+  /* 预留底部固定操作栏空间：按两行底栏高度取值，避免换行时遮挡最后一块内容 */
+  padding: 16px 16px 128px;
 }
 
 /* header：与 ProcessCondition.vue 视觉对齐
@@ -921,6 +1042,11 @@ onBeforeUnmount(() => {
   gap: 16px;
   min-height: 400px;
 
+  /* 窄屏 / 高缩放：两栏并排会把详情区挤成窄条，改为上下单列 */
+  @media (max-width: 1024px) {
+    grid-template-columns: 1fr;
+  }
+
   &__timeline {
     border: 1px solid var(--color-border-extra-light, #ebeef5);
     border-radius: 4px;
@@ -928,6 +1054,11 @@ onBeforeUnmount(() => {
     height: 100%;
     min-height: 0;  // 避免 grid/flex 子项无法收缩
     overflow-y: auto;
+
+    /* 单列布局下限制时间线高度，避免整页被时间线占满 */
+    @media (max-width: 1024px) {
+      max-height: 240px;
+    }
   }
 
   &__detail {

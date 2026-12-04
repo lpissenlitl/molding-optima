@@ -1,5 +1,5 @@
 <template>
-  <div class="process-settings-wrapper">
+  <div class="process-settings-wrapper" :class="{ 'panel-readonly': readonly }">
     <!-- 两列布局 -->
     <div class="two-column-layout">
       <!-- 左侧卡片：注射 + VP切换 + 保压 -->
@@ -50,31 +50,19 @@
             </template>
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-model="scope.row.sections[col_idx]"
                 v-number
                 size="small"
                 style="width: 100%;"
+                placeholder="-"
+                :disabled="readonly || col_idx >= injection.stage"
                 :class="{
                   'field-changed': isFieldChanged(
                     `injection.table_data[${scope.$index}].sections[${col_idx}]`
                   )
                 }"
-                :disabled="col_idx >= injection.stage"
               >
               </el-input>
-              <span
-                v-else
-                style="width: 100%;"
-                class="readonly-value"
-                :class="{
-                  'field-changed-text': isFieldChanged(
-                    `injection.table_data[${scope.$index}].sections[${col_idx}]`
-                  )
-                }"
-              >
-                {{ displayValue(scope.row.sections[col_idx]) }}
-              </span>
             </template>
           </el-table-column>
         </el-table>
@@ -88,69 +76,39 @@
         >
           <el-form-item label="注射时间">
             <el-input
-              v-if="!readonly"
-              style="width: 8rem;"
               v-model="injection.injection_time"
               v-number
+              style="width: 8rem;"
+              placeholder="-"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('injection.injection_time') }"
             >
               <template #suffix>s</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('injection.injection_time') }"
-            >
-              {{ displayValue(injection.injection_time) }}
-              <template v-if="!isEmptyValue(injection.injection_time)">
-                <small>s</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="注射延迟">
             <el-input
-              v-if="!readonly"
-              style="width: 8rem;"
               v-model="injection.delay_time"
               v-number
+              style="width: 8rem;"
+              placeholder="-"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('injection.delay_time') }"
             >
               <template #suffix>s</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('injection.delay_time') }"
-            >
-              {{ displayValue(injection.delay_time) }}
-              <template v-if="!isEmptyValue(injection.delay_time)">
-                <small>s</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="冷却时间">
             <el-input
-              v-if="!readonly"
-              style="width: 8rem;"
               v-model="injection.cooling_time"
               v-number
+              style="width: 8rem;"
+              placeholder="-"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('injection.cooling_time') }"
             >
               <template #suffix>s</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('injection.cooling_time') }"
-            >
-              {{ displayValue(injection.cooling_time) }}
-              <template v-if="!isEmptyValue(injection.cooling_time)">
-                <small>s</small>
-              </template>
-            </span>
           </el-form-item>
         </el-form>
 
@@ -166,10 +124,10 @@
         >
           <el-form-item label="切换方式">
             <el-select
-              v-if="!readonly"
-              style="width: 8rem;"
               v-model="vp_switch.mode"
+              style="width: 8rem;"
               placeholder="请选择"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('vp_switch.mode') }"
             >
               <el-option
@@ -180,106 +138,54 @@
               >
               </el-option>
             </el-select>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value"
-              :class="{ 'field-changed-text': isFieldChanged('vp_switch.mode') }"
-            >
-              {{ getVpSwitchModeLabel(vp_switch.mode) }}
-            </span>
           </el-form-item>
           <el-form-item label="切换位置">
             <el-input
-              v-if="!readonly"
               v-number
               v-model="vp_switch.position"
               style="width: 8rem;"
-              :disabled="isSwitchModeDisabled('position')"
+              placeholder="-"
+              :disabled="readonly || isSwitchModeDisabled('position')"
               :class="{ 'field-changed': isFieldChanged('vp_switch.position') }"
             >
               <template #suffix>mm</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('vp_switch.position') }"
-            >
-              {{ displayValue(vp_switch.position) }}
-              <template v-if="!isEmptyValue(vp_switch.position)">
-                <small>mm</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="切换时间">
             <el-input
-              v-if="!readonly"
               v-number
               v-model="vp_switch.time"
               style="width: 8rem;"
-              :disabled="isSwitchModeDisabled('time')"
+              placeholder="-"
+              :disabled="readonly || isSwitchModeDisabled('time')"
               :class="{ 'field-changed': isFieldChanged('vp_switch.time') }"
             >
               <template #suffix>s</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('vp_switch.time') }"
-            >
-              {{ displayValue(vp_switch.time) }}
-              <template v-if="!isEmptyValue(vp_switch.time)">
-                <small>s</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="切换压力">
             <el-input
-              v-if="!readonly"
               v-number
               v-model="vp_switch.pressure"
               style="width: 8rem;"
-              :disabled="isSwitchModeDisabled('pressure')"
+              placeholder="-"
+              :disabled="readonly || isSwitchModeDisabled('pressure')"
               :class="{ 'field-changed': isFieldChanged('vp_switch.pressure') }"
             >
               <template #suffix>{{ pressure_unit }}</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('vp_switch.pressure') }"
-            >
-              {{ displayValue(vp_switch.pressure) }}
-              <template v-if="!isEmptyValue(vp_switch.pressure)">
-                <small>{{ pressure_unit }}</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="切换速度">
             <el-input
-              v-if="!readonly"
               v-number
               v-model="vp_switch.velocity"
               style="width: 8rem;"
-              :disabled="isSwitchModeDisabled('velocity')"
+              placeholder="-"
+              :disabled="readonly || isSwitchModeDisabled('velocity')"
               :class="{ 'field-changed': isFieldChanged('vp_switch.velocity') }"
             >
               <template #suffix>{{ speed_unit }}</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('vp_switch.velocity') }"
-            >
-              {{ displayValue(vp_switch.velocity) }}
-              <template v-if="!isEmptyValue(vp_switch.velocity)">
-                <small>{{ speed_unit }}</small>
-              </template>
-            </span>
           </el-form-item>
         </el-form>
 
@@ -328,16 +234,15 @@
           >
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-number
                 v-model="scope.row.sections[col_idx]"
                 size="small"
                 style="width: 100%;"
-                :disabled="col_idx >= holding.stage"
+                placeholder="-"
+                :disabled="readonly || col_idx >= holding.stage"
                 :class="{ 'field-changed': isFieldChanged(`holding.table_data[${scope.$index}].sections[${col_idx}]`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`holding.table_data[${scope.$index}].sections[${col_idx}]`) }">{{ displayValue(scope.row.sections[col_idx]) }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -390,16 +295,15 @@
           >
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-model="scope.row.sections[col_idx]"
                 v-number
-                :disabled="col_idx >= metering.stage"
                 size="small"
                 style="width: 100%;"
+                placeholder="-"
+                :disabled="readonly || col_idx >= metering.stage"
                 :class="{ 'field-changed': isFieldChanged(`metering.table_data[${scope.$index}].sections[${col_idx}]`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`metering.table_data[${scope.$index}].sections[${col_idx}]`) }">{{ displayValue(scope.row.sections[col_idx]) }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -415,9 +319,9 @@
         >
           <el-form-item label="储前松退模式">
             <el-select
-              v-if="!readonly"
               v-model="metering.pre_decompress_mode"
               style="width: 8rem"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('metering.pre_decompress_mode') }"
             >
               <el-option
@@ -428,20 +332,12 @@
               >
               </el-option>
             </el-select>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value"
-              :class="{ 'field-changed-text': isFieldChanged('metering.pre_decompress_mode') }"
-            >
-              {{ getDecompressModeLabel(metering.pre_decompress_mode) }}
-            </span>
           </el-form-item>
           <el-form-item label="储后松退模式">
             <el-select
-              v-if="!readonly"
               v-model="metering.post_decompress_mode"
               style="width: 8rem"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('metering.post_decompress_mode') }"
             >
               <el-option
@@ -452,14 +348,6 @@
               >
               </el-option>
             </el-select>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value"
-              :class="{ 'field-changed-text': isFieldChanged('metering.post_decompress_mode') }"
-            >
-              {{ getDecompressModeLabel(metering.post_decompress_mode) }}
-            </span>
           </el-form-item>
         </el-form>
 
@@ -488,16 +376,15 @@
             </template>
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-model="scope.row.pressure"
                 v-number
                 size="small"
                 style="width: 100%;"
-                :disabled="isDecompressDisabled(scope.$index, 'pressure')"
+                placeholder="-"
+                :disabled="readonly || isDecompressDisabled(scope.$index, 'pressure')"
                 :class="{ 'field-changed': isFieldChanged(`metering.decompress_table_data[${scope.$index}].pressure`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`metering.decompress_table_data[${scope.$index}].pressure`) }">{{ displayValue(scope.row.pressure) }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -510,16 +397,15 @@
             </template>
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-number
                 v-model="scope.row.velocity"
                 size="small"
                 style="width: 100%;"
-                :disabled="isDecompressDisabled(scope.$index, 'velocity')"
+                placeholder="-"
+                :disabled="readonly || isDecompressDisabled(scope.$index, 'velocity')"
                 :class="{ 'field-changed': isFieldChanged(`metering.decompress_table_data[${scope.$index}].velocity`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`metering.decompress_table_data[${scope.$index}].velocity`) }">{{ displayValue(scope.row.velocity) }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -532,16 +418,15 @@
             </template>
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-number
                 v-model="scope.row.distance"
                 size="small"
                 style="width: 100%;"
-                :disabled="isDecompressDisabled(scope.$index, 'distance')"
+                placeholder="-"
+                :disabled="readonly || isDecompressDisabled(scope.$index, 'distance')"
                 :class="{ 'field-changed': isFieldChanged(`metering.decompress_table_data[${scope.$index}].distance`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`metering.decompress_table_data[${scope.$index}].distance`) }">{{ displayValue(scope.row.distance) }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -554,16 +439,15 @@
             </template>
             <template #default="scope">
               <el-input
-                v-if="!readonly"
                 v-number
                 v-model="scope.row.time"
                 size="small"
                 style="width: 100%;"
-                :disabled="isDecompressDisabled(scope.$index, 'time')"
+                placeholder="-"
+                :disabled="readonly || isDecompressDisabled(scope.$index, 'time')"
                 :class="{ 'field-changed': isFieldChanged(`metering.decompress_table_data[${scope.$index}].time`) }"
               >
               </el-input>
-              <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`metering.decompress_table_data[${scope.$index}].time`) }">{{ displayValue(scope.row.time) }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -576,38 +460,28 @@
         >
           <el-form-item label="储料延迟">
             <el-input
-              v-if="!readonly"
               v-model="metering.delay_time"
               v-number
               style="width: 8rem"
+              placeholder="-"
+              :disabled="readonly"
               :class="{ 'field-changed': isFieldChanged('metering.delay_time') }"
             >
               <template #suffix>s</template>
             </el-input>
-            <span
-              v-else
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('metering.delay_time') }"
-            >
-              {{ displayValue(metering.delay_time) }}
-              <template v-if="!isEmptyValue(metering.delay_time)">
-                <small>s</small>
-              </template>
-            </span>
           </el-form-item>
           <el-form-item label="终止位置">
-            <!-- 只读：终止位置由计量位置 + 储后松退算出（MEL 是算法侧的标，不是可填字段） -->
-            <span
-              style="width: 8rem;"
-              class="readonly-value-with-unit"
-              :class="{ 'field-changed-text': isFieldChanged('metering.ending_position') }"
+            <!-- 终止位置由计量位置 + 储后松退算出（MEL 是算法侧的标），恒不可编辑：编辑态与只读态用同一个 disabled input -->
+            <el-input
+              :model-value="metering.ending_position"
+              disabled
+              style="width: 8rem"
+              placeholder="-"
+              class="readonly-field"
+              :class="{ 'field-changed': isFieldChanged('metering.ending_position') }"
             >
-              {{ displayValue(metering.ending_position) }}
-              <template v-if="!isEmptyValue(metering.ending_position)">
-                <small>mm</small>
-              </template>
-            </span>
+              <template #suffix>mm</template>
+            </el-input>
           </el-form-item>
         </el-form>
       </el-card>
@@ -659,16 +533,15 @@
         >
           <template #default="scope">
             <el-input
-              v-if="!readonly"
               v-number
               v-model="scope.row.sections[col_idx]"
               size="small"
               style="width: 100%;"
-              :disabled="col_idx >= barrel_temperature.stage"
+              placeholder="-"
+              :disabled="readonly || col_idx >= barrel_temperature.stage"
               :class="{ 'field-changed': isFieldChanged(`barrel_temperature.table_data[${scope.$index}].sections[${col_idx}]`) }"
             >
             </el-input>
-            <span v-else style="width: 100%;" class="readonly-value" :class="{ 'field-changed-text': isFieldChanged(`barrel_temperature.table_data[${scope.$index}].sections[${col_idx}]`) }">{{ displayValue(scope.row.sections[col_idx]) }}</span>
           </template>
         </el-table-column>
       </el-table>
@@ -806,11 +679,6 @@ export default {
       return value === null || value === undefined || value === ""
     },
 
-    /** 只读展示值：空值统一占位 '-'，且 0 等合法数值不会被误判为空 */
-    displayValue(value) {
-      return this.isEmptyValue(value) ? "-" : value
-    },
-
     /** 判断指定路径的字段是否发生变更 */
     isFieldChanged(path) {
       if (!this.original_process) return false
@@ -886,16 +754,6 @@ export default {
         this.metering.table_data[2].unit = back_pressure_unit
         this.metering.table_data[3].unit = "mm"
       }
-    },
-
-    getVpSwitchModeLabel(mode) {
-      const mode_map = new Map(this.vp_switch_mode_options.map(item => [item.value, item.label]))
-      return this.displayValue(mode_map.get(mode))
-    },
-
-    getDecompressModeLabel(mode) {
-      const mode_map = new Map(this.decompressure_mode_options.map(item => [item.value, item.label]))
-      return this.displayValue(mode_map.get(mode))
     },
 
     /** 根据段数调整表格数据长度 */
@@ -1010,39 +868,28 @@ export default {
   font-size: 12px;
 }
 
-/* ===== 只读值 ===== */
-/* span 模拟 input 视觉；height: 24px = el-input small，切换 input<->span 时行高不变 */
-.readonly-value {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 11px;
-  background-color: #f5f7fa;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #606266;
-  box-sizing: border-box;
+/* ===== 只读态文字色回落 ===== */
+/* 只读态下所有控件都是 disabled，Element Plus 的 disabled 文字色为
+   --el-disabled-text-color（= #a8abb2）过浅，整页读不清；此处回落到常规文字色。
+   -webkit-text-fill-color 必须同步覆盖：Chrome/WebKit 下它会盖过 color。 */
+.panel-readonly :deep(.el-input__inner),
+.readonly-field :deep(.el-input__inner) {
+  color: #606266 !important;
+  -webkit-text-fill-color: #606266 !important;
 }
 
-.readonly-value-with-unit {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 11px;
-  gap: 2px;
-  background-color: #f5f7fa;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #606266;
-  box-sizing: border-box;
+/* 空值占位 '-' 用 placeholder 承载，颜色比正文浅一档 */
+.panel-readonly :deep(.el-input__inner::placeholder),
+.readonly-field :deep(.el-input__inner::placeholder) {
+  color: #909399 !important;
 }
 
-.readonly-value-with-unit small {
-  font-size: 11px;
-  color: #909399;
-  margin-left: 2px;
+.panel-readonly :deep(.el-select__selected-item) {
+  color: #606266 !important;
+}
+
+.panel-readonly :deep(.el-select__placeholder) {
+  color: #909399 !important;
 }
 
 /* ===== 变更高亮 ===== */
@@ -1059,10 +906,14 @@ export default {
   font-weight: 600;
 }
 
-/* 只读态（覆盖 readonly-value 的背景/文字色） */
-.field-changed-text {
-  color: #fa8c16;
-  font-weight: 600;
-  background-color: #fff7e6;
+/* 变更高亮色优先于上面的只读态文字色回落 */
+.panel-readonly :deep(.field-changed .el-input__inner),
+.readonly-field.field-changed :deep(.el-input__inner) {
+  color: #fa8c16 !important;
+  -webkit-text-fill-color: #fa8c16 !important;
+}
+
+.panel-readonly :deep(.field-changed .el-select__selected-item) {
+  color: #fa8c16 !important;
 }
 </style>

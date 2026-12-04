@@ -48,7 +48,7 @@ defineProps<{
     seq_idx?: number | null
     /** 后端 ProcessParameter.id：占位 round 为 null（页面初始化时建的未提交 round） */
     parameter_id?: number | null
-    /** 该轮是否已归档（已落库评价 ⇒ 参数锁死） */
+    /** 该轮是否已封存（已落库评价 ⇒ 参数锁死） */
     sealed?: boolean
   }>
   activeId?: number | string | null

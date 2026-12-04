@@ -18,6 +18,16 @@
         <span v-if="devMode" class="previous-suggestion__devtag">开发模式 · 全量</span>
       </div>
 
+      <!-- 落选说明：本轮没走的那些调机场景及原因（解释「为什么是这些结论」） -->
+      <div v-if="decisionNotes.length" class="previous-suggestion__notes">
+        <span class="previous-suggestion__notes-label">未适用的其它方案</span>
+        <span
+          v-for="(note, ni) in decisionNotes"
+          :key="ni"
+          class="previous-suggestion__note"
+        >{{ note }}</span>
+      </div>
+
       <div
         v-for="(group, gi) in visibleGroups"
         :key="gi"
@@ -56,12 +66,13 @@
               v-if="appliedText(item)"
               class="previous-suggestion__applied"
             >{{ appliedText(item) }}</span>
-            <!-- 依据规则：独占一行放在文案下方；规则串逐条换行，避免长串挤压文案 -->
+            <!-- 依据：命中规则（普通字段）或场景理由（目标值口径切换的字段） -->
+            <!-- 标签不写死「规则」—— 口径切换时依据的是场景理由，不是规则 -->
             <span
               v-if="item.rule_refs && item.rule_refs.length"
               class="previous-suggestion__rules"
             >
-              <span class="previous-suggestion__rules-label">依据规则:</span>
+              <span class="previous-suggestion__rules-label">依据:</span>
               <span
                 v-for="(ref, ri) in item.rule_refs"
                 :key="ri"
@@ -124,6 +135,9 @@ const adoptedCount = computed(() =>
 const notAdoptedCount = computed(() =>
   allItems.value.filter(i => !!i.decision_status && i.decision_status !== 'adopted').length
 )
+
+/** 落选说明（本轮没走的调机场景及原因）；无则不展示 */
+const decisionNotes = computed(() => props.suggestion?.decision_notes ?? [])
 
 /** 汇总行文案：说清楚「这一轮到底动了什么」 */
 const summaryText = computed(() => {
@@ -231,6 +245,25 @@ function formatRuleRef(ref: string): string {
     border-radius: 2px;
     font-size: 11px;
     color: #909399;
+  }
+
+  &__notes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    color: #909399;
+    line-height: 1.5;
+  }
+
+  &__notes-label {
+    font-weight: 600;
+  }
+
+  &__note {
+    /* 场景码与原因一整串，无空格断点 ⇒ 允许任意位置断行 */
+    overflow-wrap: anywhere;
   }
 
   &__status {

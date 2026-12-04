@@ -92,6 +92,17 @@
         <span v-else style="color: #c0c4cc;">—</span>
       </template>
 
+      <!-- 版本数列：档案内的版本数（当前使用版 + 历史版本） -->
+      <template #cell-parameters_count="{ row }">
+        <el-tag
+          :type="(row.parameters_count ?? 0) > 1 ? 'warning' : 'info'"
+          size="small"
+          effect="plain"
+        >
+          {{ row.parameters_count ?? 0 }} 版
+        </el-tag>
+      </template>
+
       <!-- 行操作列 -->
       <template #append-columns>
         <el-table-column label="操作" width="220" align="center" fixed="right">
@@ -126,6 +137,7 @@ import ProcessSearchForm from '../components/ProcessSearchForm.vue'
 import { processRecordMethod, processExport, type ProcessExportTemplate } from '@/api'
 import { getReportDownloadUrl } from '@/utils/assert'
 import { conditionStatusLabel, conditionStatusTagType } from '@/views/process/shared/condition-status'
+import { originLabel } from '@/views/process/shared/process-const'
 
 // 类型
 
@@ -163,6 +175,7 @@ const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '工艺编号', prop: 'condition_no', minWidth: 160, align: 'center', sortable: true, tooltip: true, filterable: false },
   { visible: true, label: '状态', prop: 'status', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '起源', prop: 'origin_type', minWidth: 110, align: 'center', sortable: false, tooltip: true, filterable: false },
+  { visible: true, label: '版本数', prop: 'parameters_count', minWidth: 90, align: 'center', sortable: true, tooltip: true, filterable: false },
   { visible: true, label: '模具编号', prop: 'mold_no', minWidth: 140, align: 'center', sortable: true, tooltip: true, filterable: false },
   { visible: true, label: '模具名称', prop: 'mold_name', minWidth: 180, align: 'left', header_align: 'center', sortable: false, tooltip: true, filterable: false },
   { visible: true, label: '产品大类', prop: 'product_category', minWidth: 120, align: 'center', sortable: false, tooltip: true, filterable: false },
@@ -173,22 +186,6 @@ const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '塑料牌号', prop: 'polymer_grade', minWidth: 150, align: 'left', header_align: 'center', sortable: false, tooltip: true, filterable: false },
   { visible: true, label: '创建时间', prop: 'created_at', minWidth: 170, align: 'center', sortable: true, tooltip: true, filterable: false },
 ])
-
-// 标签转换
-
-const ORIGIN_MAP: Record<string, string> = {
-  manual_creation: '手工新建',
-  template_based: '基于模板',
-  ai_recommendation: 'AI 推荐',
-  doe_experiment: 'DOE 实验',
-  legacy_import: '历史导入',
-  equipment_capture: '设备捕获',
-  process_transplant: '工艺移植',
-}
-
-function originLabel(o: string) {
-  return ORIGIN_MAP[o] ?? o
-}
 
 // 数据加载
 

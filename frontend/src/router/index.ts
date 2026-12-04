@@ -119,6 +119,12 @@ const routes: RouteRecordRaw[] = [
             meta: { title: '智能调机', icon: 'mdi:lightbulb-on-outline' },
           },
           {
+            path: 'transplant',
+            name: 'process-transplant',
+            component: () => import('@/views/process/transplant/pages/TransplantCreate.vue'),
+            meta: { title: '工艺移植', icon: 'mdi:swap-horizontal' },
+          },
+          {
             path: 'rules',
             name: 'process-rules',
             component: () => import('@/views/process/rule/pages/RuleLibraryList.vue'),
@@ -153,7 +159,7 @@ const routes: RouteRecordRaw[] = [
             path: 'mining-rules',
             name: 'process-mining-rules',
             component: () => import('@/views/process/mining/pages/MiningRuleList.vue'),
-            meta: { title: '规则挖掘', icon: 'mdi:shovel', adminOnly: true },
+            meta: { title: '规则挖掘', icon: 'mdi:magnify-scan', adminOnly: true },
           },
           {
             path: 'mining-rules/:id(\\d+)',

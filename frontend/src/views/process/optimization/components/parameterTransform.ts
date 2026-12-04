@@ -322,7 +322,7 @@ export function parameterFromFlat(flat: ProcessParameterFlat | null | undefined)
 }
 
 /** 工艺字段白名单（后端 ProcessParameterSchema 的 83 个工艺字段，不含 5 个元数据字段） */
-const PROCESS_FLAT_FIELDS: string[] = [
+export const PROCESS_FLAT_FIELDS: string[] = [
   'inj_stg', 'inj_t', 'inj_dly_t', 'cool_t',
   ...['inj_spd', 'inj_pres', 'inj_pos'].flatMap(p => Array.from({ length: 6 }, (_, i) => `${p}_${i + 1}`)),
   'vps_mode', 'vps_pos', 'vps_t', 'vps_pres', 'vps_spd',

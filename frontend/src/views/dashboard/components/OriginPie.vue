@@ -1,4 +1,4 @@
-<!-- DashboardOriginPie.vue - 起源类型分布（环形图）：ECharts 5 按需加载，props.data 为 {name,value,origin_type}[]（与后端对齐），环形图 radius 50%/70% 中间显示总数，7 色项目主题色板对应 7 种工艺起源 -->
+<!-- DashboardOriginPie.vue - 起源类型分布（环形图）：ECharts 5 按需加载，props.data 为 {name,value,origin_type}[]（与后端对齐），环形图 radius 50%/70% 中间显示总数，9 色项目主题色板对应 9 种工艺起源 -->
 
 <template>
   <div ref="chartRef" class="origin-pie" v-loading="loading" />
@@ -33,7 +33,7 @@ const chartRef = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
 
-/** 主题色板（与项目现有 dashboard 配色一致） */
+/** 主题色板（与项目现有 dashboard 配色一致；对应 9 种工艺起源） */
 const COLORS = [
   '#254373', // 主色（深蓝）
   '#10b981', // emerald
@@ -41,6 +41,8 @@ const COLORS = [
   '#7c3aed', // violet
   '#0ea5e9', // sky
   '#ef4444', // red
+  '#ec4899', // pink
+  '#14b8a6', // teal
   '#94a3b8', // slate（中性灰，备用）
 ]
 

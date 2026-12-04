@@ -1,4 +1,4 @@
-/** 规则模块公共常量：与后端 process/models/rules.py + RuleKeyword.fuzzy_level 联动；LEVEL_WORDS 给出可选 level 词，DEFECT/PARAMETER_LEVEL_LABELS 给出中文标签（按 keyword.category 选一套）；特殊 keyword 标识符见 constants/special-keywords.ts */
+/** 规则模块公共常量：与后端 process/models/rules.py + RuleKeyword.fuzzy_level 联动；LEVEL_WORDS 给出可选 level 词（缺陷与参数共用），PARAMETER_LEVEL_LABELS 给出参数侧中文标签；缺陷侧标签见 constants/defect-const.ts；特殊 keyword 标识符见 constants/special-keywords.ts */
 
 
 import type { FuzzyLevel } from '@/types/rule'
@@ -26,17 +26,8 @@ export const FUZZY_AMOUNT_WORDS: string[] = Array.from(
 //   defect + low → 轻微（如 SHORTSHOT_low → 短射轻微）；parameter + low → 偏小（如 MEL_low → 计量终止位置偏小）
 // 所以前端 dropdown 与 rule_explanation 都需按 keyword.category 选择对应标签
 // 档位与中文的对应（渐进式）：3 档 轻微/中等/严重（缺陷）｜偏小/中等/偏大（参数）
-//   5 档 极轻微/.../极严重 ｜ 极小/.../极大；7 档 极其轻微/.../极其严重 ｜ 极其小/.../极其大
-
-export const DEFECT_LEVEL_LABELS: Record<string, string> = {
-  low: '轻微',
-  medium: '中等',
-  high: '严重',
-  very_low: '极轻微',
-  very_high: '极严重',
-  extremely_low: '极其轻微',
-  extremely_high: '极其严重',
-}
+//   5 档 极轻微/.../极严重 ｜ 极小/.../极大；7 档 极其轻微/.../极其严重 ｜ 极其小/.../极大
+// 缺陷侧的 DEFECT_LEVEL_LABELS 在 constants/defect-const.ts
 
 export const PARAMETER_LEVEL_LABELS: Record<string, string> = {
   low: '偏小',

@@ -92,7 +92,7 @@ export interface CycleObservation {
  * - keyword_name：可空（用户未选时为 null；后端匹配走 keyword_name）
  * - level：当 keyword_name='DEFECTFREE' 时存 null；其他情况按 fuzzy_level 选词
  *   （DEFECTFREE 已下线为可选类型，此约束仅用于兼容历史数据）
- * - position：缺陷位置（产品区域描述，如 "DL飞边3"）；DEFECTFREE 时存空字符串
+ * - position：缺陷位置（位置组编码，如 "POS_FILL_3" / "POS_PACK_2"）；DEFECTFREE 时存空字符串
  * - position_3d：可选的 3D 模型点选坐标（用于精细化位置，不取代 position 的段号语义）
  *
  * 整体为 null 表示用户跳过（与“无缺陷”语义不同）；非 null 即有效反馈
@@ -152,6 +152,22 @@ export interface SuggestionGroup {
 }
 
 /**
+ * 4M 归因（场景级）—— 这一轮的根因落在哪、参数侧能不能解决
+ * - 场景级（整个方案一个），**不是**每个建议项一个
+ * - 只声明、不改变建议集合 ⇒ 前端拿到它是为了**解释**，不是为了筛选
+ */
+export interface OptimizationAttribution {
+  /** 根因域：'mold'（模）/ 'machine'（机）/ 'material'（料）/ 'process'（工艺） */
+  root_cause_domain: string
+  /** 参数侧能否解决：false = 该改模 / 换料，参数只能缓解 */
+  tunable: boolean
+  /** 处理建议话术（中文） */
+  remedy: string
+  /** 补充说明（中文） */
+  note: string
+}
+
+/**
  * 调整建议（锚在该轮工艺参数上的算法建议）
  * - 数据来源：算法响应（infer 返回 suggestion）或历史轮次回显（后端 Recommendation 重建）
  * - 展示位置：本轮详情区的「调整建议」区块（按轮次各持一份，不跨轮共享）
@@ -167,4 +183,8 @@ export interface Suggestion {
   adopted?: boolean | null
   /** 多组建议（按类别） */
   groups: SuggestionGroup[]
+  /** 落选说明（场景码 ⇒ 原因）—— 本轮**没走**的那些调机场景及原因 */
+  decision_notes?: string[]
+  /** 4M 归因（可选）：场景级根因判断；**仅当轮响应有**（历史回显无 —— 归因未落库） */
+  attribution?: OptimizationAttribution
 }

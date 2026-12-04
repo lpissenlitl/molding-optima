@@ -40,7 +40,7 @@
                   </el-tag>
                   <el-tag v-if="item.sealed" size="small" type="info" effect="plain">
                     <AppIcon icon="mdi:lock-outline" style="margin-right: 2px;" />
-                    已归档
+                    已封存
                   </el-tag>
                   <span class="round-item__time">{{ formatDate(item.created_at) }}</span>
                 </div>
@@ -201,6 +201,8 @@ const current_suggestion = computed<Suggestion | null>(() => {
     source_round_id: item.id,
     adopted: sug.adopted ?? null,
     groups: sug.groups,
+    // 落选说明：本轮没走的那些调机场景及原因
+    decision_notes: sug.decision_notes ?? [],
   }
 })
 

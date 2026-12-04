@@ -369,9 +369,9 @@ import type { RuleKeyword, RuleMethodCreatePayload } from '@/types/rule'
 
 import {
   LEVEL_WORDS,
-  DEFECT_LEVEL_LABELS,
   PARAMETER_LEVEL_LABELS,
 } from '@/constants/rule-const'
+import { DEFECT_LEVEL_LABELS } from '@/constants/defect-const'
 
 /** 根据当前条件的 keyword 选填合适的 LEVEL_LABELS（parameter → PARAMETER_LEVEL_LABELS，
  *  defect / defect_position → DEFECT_LEVEL_LABELS）。 */

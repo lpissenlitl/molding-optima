@@ -36,6 +36,7 @@
 import BaseSearchForm from '@/components/BaseSearchForm.vue'
 import type { SearchItem } from '@/types/search-item'
 import { CONDITION_STATUS_OPTIONS } from '@/views/process/shared/condition-status'
+import { ORIGIN_OPTIONS } from '@/views/process/shared/process-const'
 
 // Props / Emits
 
@@ -62,15 +63,6 @@ const emit = defineEmits<{
 // 状态选项
 
 const STATUS_OPTIONS = CONDITION_STATUS_OPTIONS
-
-const ORIGIN_OPTIONS = [
-  { label: '手工新建', value: 'manual_creation' },
-  { label: '基于模板', value: 'template_based' },
-  { label: '实验设计（DOE）', value: 'doe_experiment' },
-  { label: '历史工艺导入', value: 'legacy_import' },
-  { label: '设备参数捕获', value: 'equipment_capture' },
-  { label: '工艺移植', value: 'process_transplant' },
-]
 
 // 搜索项配置
 

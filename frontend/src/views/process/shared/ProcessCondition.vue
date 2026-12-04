@@ -2,14 +2,14 @@
 <template>
   <el-card
     class="process-condition-card"
-    :class="{ 'is-collapsed': !internalExpanded, 'is-readonly': isReadOnly }"
+    :class="{ 'is-collapsed': !internalExpanded, 'is-readonly': isInputLocked }"
     shadow="never"
   >
     <!-- 卡片 header：可点击切换 -->
     <template #header>
       <div
         class="process-condition-card__header"
-        :class="{ 'is-clickable': !isReadOnly }"
+        :class="{ 'is-clickable': !isCollapseLocked }"
         @click="toggle"
       >
         <div class="process-condition-card__header-left">
@@ -72,10 +72,10 @@
           </template>
         </div>
 
-        <!-- 右侧展开/收起按钮（仅非只读时显示） -->
-        <div v-if="!isReadOnly" class="process-condition-card__header-right">
+        <!-- 右侧展开/收起按钮（仅 view 模式之外显示；disabled 只锁输入，不禁折叠） -->
+        <div v-if="!isCollapseLocked" class="process-condition-card__header-right">
           <el-button text size="small" @click.stop="toggle">
-            {{ internalExpanded ? '收起' : '展开编辑' }}
+            {{ internalExpanded ? '收起' : isInputLocked ? '展开' : '展开编辑' }}
           </el-button>
         </div>
       </div>
@@ -98,7 +98,7 @@
                 模具
               </span>
             </template>
-            <MoldSection :disabled="isReadOnly" />
+            <MoldSection :disabled="isInputLocked" />
           </el-card>
 
           <el-card class="custom-form__section custom-form__section--inner" shadow="never">
@@ -108,7 +108,7 @@
                 注塑机
               </span>
             </template>
-            <MachineSection :disabled="isReadOnly" />
+            <MachineSection :disabled="isInputLocked" />
           </el-card>
 
           <el-card class="custom-form__section custom-form__section--inner" shadow="never">
@@ -118,7 +118,7 @@
                 材料
               </span>
             </template>
-            <PolymerSection :disabled="isReadOnly" />
+            <PolymerSection :disabled="isInputLocked" />
           </el-card>
         </el-form>
       </div>
@@ -168,15 +168,17 @@ const emit = defineEmits<{
 
 const formRef = ref<FormInstance>()
 
-// 只读模式：mode='view' 或 disabled=true 时强制折叠
-const isReadOnly = computed(() => props.mode === 'view' || props.disabled)
+/** 输入锁定：mode='view'（纯展示）或 disabled（业务上条件不可改）—— 锁输入，不锁折叠 */
+/** 折叠锁定：只有 mode='view' 禁止折叠；disabled 只锁输入，仍可展开查看与收起 */
+const isInputLocked = computed(() => props.mode === 'view' || props.disabled)
+const isCollapseLocked = computed(() => props.mode === 'view')
 
 // 内部 expanded：受控时跟随 props.expanded；非受控时遵循 defaultExpanded
 const internalExpanded = ref<boolean>(
-  isReadOnly.value ? false : (props.expanded ?? props.defaultExpanded),
+  isCollapseLocked.value ? false : (props.expanded ?? props.defaultExpanded),
 )
-// isReadOnly 强制折叠时，同步给父组件：emit update:expanded 让父 conditionExpanded 跟随
-if (isReadOnly.value && props.expanded) {
+// view 模式强制折叠时，同步给父组件：emit update:expanded 让父 conditionExpanded 跟随
+if (isCollapseLocked.value && props.expanded) {
   emit('update:expanded', false)
 }
 // 父组件 v-model:expanded 同步：prop 变化时回写到内部状态
@@ -187,7 +189,7 @@ watch(() => props.expanded, (val) => {
 })
 
 function toggle() {
-  if (isReadOnly.value) return
+  if (isCollapseLocked.value) return
   internalExpanded.value = !internalExpanded.value
   emit('update:expanded', internalExpanded.value)
 }
@@ -250,9 +252,9 @@ defineExpose({
   },
   /** 切换展开/折叠 */
   toggle,
-  /** 强制展开（父组件主动触发，不检查 isReadOnly）
+  /** 强制展开（父组件主动触发，不检查折叠锁）
    *  因 props.disabled 是父 render 时的 stale snapshot，resetForm 同步清空后要到 microtask 才 flush，
-   *  此时 isReadOnly 会误判为 true 导致 UI 永远折叠 */
+   *  此时输入锁会误判为 true 导致 UI 永远折叠 */
   expand: () => {
     internalExpanded.value = true
     emit('update:expanded', true)

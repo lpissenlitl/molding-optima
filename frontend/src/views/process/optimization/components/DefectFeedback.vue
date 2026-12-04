@@ -165,7 +165,7 @@
             clearable
             placeholder="选择预设位置或输入自定义位置"
             style="width: 100%;"
-            @change="syncToParent"
+            @change="(val: string | null) => onPositionChange(defect, val)"
           >
             <el-option
               v-for="opt in getPositionOptions(defect)"
@@ -263,9 +263,14 @@ import { ElMessage } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
 import type { RuleKeyword } from '@/types/rule'
 import type { DefectFeedbackData, TuningResult } from '@/types/optimization'
-import { LEVEL_WORDS, DEFECT_LEVEL_LABELS } from '@/constants/rule-const'
+import { LEVEL_WORDS } from '@/constants/rule-const'
 import { DEFECTFREE_KEYWORD_NAME } from '@/constants/special-keywords'
-import { sortDefectsByCommon } from '@/constants/defect-order'
+import {
+  DEFECT_LEVEL_LABELS,
+  getDefectPositionOptions,
+  isKnownDefectPosition,
+  sortDefectsByCommon,
+} from '@/constants/defect-const'
 import ModelPicker from '@/components/three/ModelPicker.vue'
 
 const MAX_DEFECT_COUNT = 5
@@ -276,7 +281,10 @@ type DefectItem = DefectFeedbackData & { __local_id: string }
 const props = withDefaults(defineProps<{
   modelValue?: DefectFeedbackData[]
   defectKeywords?: RuleKeyword[]
-  positionKeywords?: RuleKeyword[]
+  /** 本轮注射段数：限制充填序位置候选的上界（未就绪时按参数表最大段号出候选） */
+  injStg?: number | null
+  /** 本轮保压段数：限制保压序位置候选的上界 */
+  holdStg?: number | null
   /** 缺陷 keyword 是否已加载完成（控制 select 的 loading/disabled） */
   keywordsLoaded?: boolean
   /** 工艺效果评价（整轮一个） */
@@ -411,22 +419,23 @@ function getLevelOptions(defect: DefectItem): Array<{ value: string; label: stri
   return words.map(w => ({ value: w, label: DEFECT_LEVEL_LABELS[w] || w }))
 }
 
-/** 按 defect 类型联动过滤 position options（命名：DL + defect 名 + 段号） */
+/** 缺陷位置候选：按缺陷归属的位置组出候选，并按本轮实际段数截断 */
 function getPositionOptions(defect: DefectItem): Array<{ value: string; label: string }> {
-  const kw = getKeyword(defect)
-  if (!kw || isDefectFree(defect)) return []
-  const prefix = `DL${kw.keyword_name}`
-  const indexed = (props.positionKeywords ?? [])
-    .filter(p => p.keyword_name.startsWith(prefix))
-    .map((p, originalIdx) => {
-      const m = p.keyword_name.match(/(\d+)$/)
-      return { p, originalIdx, segment: m ? Number(m[1]) : Infinity }
-    })
-  indexed.sort((a, b) => a.segment - b.segment || a.originalIdx - b.originalIdx)
-  return indexed.map(({ p }) => ({
-    value: p.keyword_name,
-    label: p.keyword_alias || p.keyword_name,
+  return getDefectPositionOptions(defect.keyword_name, {
+    inj_stg: props.injStg,
+    hold_stg: props.holdStg,
+  }).map(o => ({
+    value: o.value,
+    label: o.label,
   }))
+}
+
+/** 选了清单外的自定义位置时给提示：值原样提交，不做拦截 */
+function onPositionChange(defect: DefectItem, val: string | null) {
+  if (val && !isKnownDefectPosition(val)) {
+    ElMessage.info('自定义位置将原样提交')
+  }
+  syncToParent()
 }
 
 const canAddDefect = computed(() => defectList.value.length < MAX_DEFECT_COUNT)
