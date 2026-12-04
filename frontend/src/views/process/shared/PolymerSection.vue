@@ -13,7 +13,6 @@
               :debounce="300"
               placeholder="输入简称检索（如 PP）"
               clearable
-              size="small"
               :disabled="disabled"
               @select="onAbbreviationSelect"
               @clear="onPolymerClear"
@@ -34,7 +33,6 @@
               :debounce="300"
               placeholder="输入并选择牌号"
               clearable
-              size="small"
               :disabled="disabled"
               @select="onGradeSelect"
               @clear="onGradeClear"

@@ -85,6 +85,7 @@
     <transition name="process-condition-collapse">
       <div v-show="internalExpanded" class="process-condition-card__body">
         <el-form
+          size="small"
           ref="formRef"
           :model="condition"
           :rules="rules"

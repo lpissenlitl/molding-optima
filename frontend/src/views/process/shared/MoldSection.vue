@@ -13,7 +13,6 @@
               :debounce="300"
               placeholder="输入并选择模具"
               clearable
-              size="small"
               :disabled="disabled"
               @select="onMoldSelect"
               @clear="onMoldClear"
@@ -36,7 +35,6 @@
               v-model="shotIndexStr"
               :disabled="disabled"
               placeholder="选择第几射"
-              size="small"
               style="width: 100%;"
             >
               <el-option
@@ -51,7 +49,6 @@
               v-model="shotIndexStr"
               v-number="0"
               placeholder="1（单射默认）"
-              size="small"
               :disabled="true"
             >
               <template #suffix>射</template>

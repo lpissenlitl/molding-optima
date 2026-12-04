@@ -65,7 +65,6 @@
               <el-input v-model="tree_keyword"
                 placeholder="搜索权限名称或编码"
                 clearable
-                size="default"
                 style="width: 200px;"
               >
                 <template #prefix><AppIcon icon="mdi:magnify" /></template>

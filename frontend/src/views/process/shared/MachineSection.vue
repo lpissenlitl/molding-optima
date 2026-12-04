@@ -13,7 +13,6 @@
               :debounce="300"
               placeholder="输入并选择注塑机"
               clearable
-              size="small"
               :disabled="disabled"
               @select="onMachineSelect"
               @clear="onMachineClear"
@@ -36,7 +35,6 @@
               v-model="injectionIndexStr"
               :disabled="disabled"
               placeholder="选择第几射台"
-              size="small"
               style="width: 100%;"
             >
               <el-option
@@ -51,7 +49,6 @@
               v-model="injectionIndexStr"
               v-number="0"
               placeholder="1（单射台默认）"
-              size="small"
               :disabled="true"
             >
               <template #suffix>射台</template>
