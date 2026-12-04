@@ -83,6 +83,7 @@ pytest **不**收集，需手动跑（退出码即结果）。
 |---|---|---|
 | `verify_fuzzy_algo_db.py` | 规则层连库端到端复验（止步 `build_rule_objects`） | **需要真实 DB** |
 | `verify_transplant_save.py` | 工艺移植落库链路复验（原子性、回滚、人工修正、越权、非法入参） | **需要真实 DB** |
+| `verify_tenant_isolation.py` | 租户隔离复验（主数据详情 / 建档取数 / 工艺参数读写 / 批量删 / 超管未接管可见性 + 正向对照） | **需要真实 DB** |
 | `verify_keyword_category.py` | keyword 列表接口 category 过滤契约（不传即全量、传即类别纯净、三类之和 == 全量） | **需要真实 DB** |
 | `verify_e2_offline.py` | 离线契约验证（脏规则隔离、DB 故障降级） | 无 |
 | `verify_zero_dep.py` | 零依赖不变量检查 | 无 |

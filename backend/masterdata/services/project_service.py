@@ -1,7 +1,7 @@
 from identity.models import User
 from masterdata.models import Project
 from utils.validation import validate_pk, validate_id_list
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from utils.code_generator import generate_unique_code
 from utils.objects import safe_get
 from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND
@@ -20,18 +20,24 @@ def create_project(company_id: int, organization_id: int, operator: User = None,
     return project.to_dict()
 
 
-def _get_project_by_id(project_id: int) -> Project:
-    """根据项目ID获取项目对象。"""
+def _get_project_by_id(project_id: int, company_id: int) -> Project:
+    """根据项目ID获取项目对象。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     project_id = validate_pk(project_id, "项目ID")
-    project = Project.objects.filter(pk=project_id).first()
+    project = scope_by_tenant(Project, company_id).filter(
+        pk=project_id
+    ).first()
     if not project:
         raise BizException(ERROR_DATA_NOT_FOUND, "项目信息不存在")
     return project
 
 
-def get_project_info(project_id: int) -> dict:
-    """获取项目信息。"""
-    project = _get_project_by_id(project_id)
+def get_project_info(company_id: int, project_id: int) -> dict:
+    """获取项目信息（仅限本公司）。"""
+    project = _get_project_by_id(project_id, company_id)
     return project.to_dict()
 
 

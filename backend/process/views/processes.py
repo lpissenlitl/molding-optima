@@ -21,9 +21,7 @@ from identity.decorators import require_login
 from extensions.decorators import validate_parameters
 from extensions.views import BaseView, PaginationResponse
 from extensions.schemas import PaginationBaseSchema, BatchIdsSchema
-from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND, ERROR_ACCESS_DENIED
 
-from process.models import ProcessParameter
 from process.schemas import (
     ProcessConditionAndParameterSchema,
     ProcessArchiveFromTuningSchema,
@@ -357,7 +355,10 @@ class ParameterListView(BaseView):
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessParameterListSchema))
     def get(self, request, cleaned_data):
-        total, items = parameter_service.list_parameters(**cleaned_data)
+        total, items = parameter_service.list_parameters(
+            company_id=request.user.company_id,
+            **cleaned_data,
+        )
         return PaginationResponse(total=total, items=items)
 
 
@@ -366,18 +367,24 @@ class ParameterDetailView(BaseView):
 
     @method_decorator(require_login)
     def get(self, request, parameter_id):
-        return parameter_service.get_parameter(parameter_id)
+        return parameter_service.get_parameter(
+            parameter_id, company_id=request.user.company_id
+        )
 
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessParameterUpdateSchema))
     def put(self, request, parameter_id, cleaned_data):
         return parameter_service.update_parameter(
-            parameter_id, parameter=cleaned_data["parameter"]
+            parameter_id,
+            parameter=cleaned_data["parameter"],
+            company_id=request.user.company_id,
         )
 
     @method_decorator(require_login)
     def delete(self, request, parameter_id):
-        parameter_service.delete_parameter(parameter_id)
+        parameter_service.delete_parameter(
+            parameter_id, company_id=request.user.company_id
+        )
 
 
 class ProcessParameterCloneRoundView(BaseView):
@@ -406,7 +413,10 @@ class ParameterTreeView(BaseView):
     @method_decorator(validate_parameters(ProcessParameterTreeSchema))
     def get(self, request, cleaned_data):
         condition_id = cleaned_data.get("condition_id")
-        return parameter_service.get_parameter_tree(condition_id=condition_id)
+        return parameter_service.get_parameter_tree(
+            condition_id=condition_id,
+            company_id=request.user.company_id,
+        )
 
 
 # ============================================================
@@ -437,24 +447,13 @@ class TuningFeedbackView(BaseView):
     @method_decorator(require_login)
     @method_decorator(validate_parameters(TuningRecordRequestSchema))
     def post(self, request, parameter_id, cleaned_data):
-        try:
-            parameter = ProcessParameter.all_objects.get(id=parameter_id)
-        except ProcessParameter.DoesNotExist:
-            raise BizException(
-                ERROR_DATA_NOT_FOUND,
-                f"工艺参数不存在: id={parameter_id}",
-            )
-
-        user_company_id = getattr(request.user, "company_id", None)
-        if (
-            parameter.company_id is not None
-            and user_company_id is not None
-            and parameter.company_id != user_company_id
-        ):
-            raise BizException(
-                ERROR_ACCESS_DENIED,
-                f"无权访问其他公司的工艺参数: parameter_id={parameter_id}",
-            )
+        # 租户归属以**所属工艺条件**为准（parameter 是 condition 的子资源）：
+        # 跨租户按 id 访问按「不存在」处理，口径与 parameter 详情端点一致。
+        parameter = parameter_service.get_parameter_object(
+            parameter_id,
+            company_id=request.user.company_id,
+            include_deleted=True,
+        )
 
         # 参数与评价必须同生共死，否则会出现「参数存了、评价没存」的错配
         # （评价属于「该轮参数自身的试模结果」，参数变了评价就对不上了）。
@@ -475,6 +474,7 @@ class TuningFeedbackView(BaseView):
                     parameter_service.update_parameter(
                         parameter_id,
                         parameter=parameter_payload,
+                        company_id=request.user.company_id,
                     )
 
             record, created = TuningService.upsert_tuning_record(

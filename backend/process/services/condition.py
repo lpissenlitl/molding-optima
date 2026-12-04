@@ -34,7 +34,7 @@ from process.models import (
 )
 from masterdata.models import Mold, InjectionMoldingMachine, Polymer
 from utils.validation import validate_pk, validate_id_list
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from utils.objects import safe_get
 from utils.code_generator import generate_unique_code
 from process.services.tuning import (
@@ -401,11 +401,17 @@ def _create_process_condition(company_id: int, organization_id: int, **kwargs):
     if not polymer_id:
         raise BizException(ERROR_REQUIRED_FIELD, "材料信息必须存在，且不能为空")
 
-    mold = Mold.objects.prefetch_related("gating_systems").get(id=mold_id)
+    mold = scope_by_tenant(Mold, company_id).prefetch_related("gating_systems").filter(id=mold_id).first()
+    if mold is None:
+        raise BizException(ERROR_DATA_NOT_FOUND, f"模具不存在: id={mold_id}")
     gating_systems = mold.gating_systems.all()
-    machine = InjectionMoldingMachine.objects.prefetch_related("injection_units").get(id=injection_machine_id)
+    machine = scope_by_tenant(InjectionMoldingMachine, company_id).prefetch_related("injection_units").filter(id=injection_machine_id).first()
+    if machine is None:
+        raise BizException(ERROR_DATA_NOT_FOUND, f"注塑机不存在: id={injection_machine_id}")
     injection_units = machine.injection_units.all()
-    polymer = Polymer.objects.get(id=polymer_id)
+    polymer = scope_by_tenant(Polymer, company_id).filter(id=polymer_id).first()
+    if polymer is None:
+        raise BizException(ERROR_DATA_NOT_FOUND, f"材料不存在: id={polymer_id}")
 
     # 获取浇注系统信息
     shot_index = kwargs.get("shot_index", 0)
@@ -500,17 +506,14 @@ def _get_process_condition_by_id(condition_id: int, company_id: int = None) -> P
 
     Args:
         condition_id: 工艺条件 ID
-        company_id: 租户 ID。不为 None 时按 company_id 严格过滤，
+        company_id: 租户 ID。始终按 company_id 严格过滤，
             口径与列表端点 (get_condition_list) 一致 —— 列表里看不到的记录，
             详情也不允许按 id 直接访问（否则可跨租户按 id 枚举）。
-            为 None 时不过滤（内部调用 / 无租户上下文的场景）。
+            为 None（超管未接管）时无可见数据。
     """
     condition_id = validate_pk(condition_id, "工艺条件ID")
-    filters = {"id": condition_id}
-    if company_id is not None:
-        filters["company_id"] = company_id
-    condition = ProcessCondition.objects.filter(
-        **filters
+    condition = scope_by_tenant(ProcessCondition, company_id).filter(
+        id=condition_id
     ).prefetch_related(
         "process_parameters", "mold__gating_systems", "injection_machine__injection_units",
     ).select_related(
@@ -548,23 +551,23 @@ def _get_lineage_source_parameter(parent_parameter_id, company_id: int = None):
     """取建档来源版本（跨 condition 的血缘源）。
 
     校验：来源必须存在、未软删、属于当前租户。
+    company_id 为 None（超管未接管）时无可见数据。
     """
     if not parent_parameter_id:
         return None
-    source = ProcessParameter.all_objects.filter(id=parent_parameter_id).first()
+    if company_id is None:
+        raise BizException(
+            ERROR_ACCESS_DENIED,
+            f"无权引用其他公司的工艺参数: id={parent_parameter_id}",
+        )
+    source = ProcessParameter.all_objects.filter(
+        id=parent_parameter_id,
+        process_condition__company_id=company_id,
+    ).first()
     if source is None or source.is_deleted:
         raise BizException(
             ERROR_PROCESS_PARAMETER_NOT_FOUND,
             f"建档来源工艺参数不存在: id={parent_parameter_id}",
-        )
-    if (
-        company_id is not None
-        and source.company_id is not None
-        and source.company_id != company_id
-    ):
-        raise BizException(
-            ERROR_ACCESS_DENIED,
-            f"无权引用其他公司的工艺参数: id={parent_parameter_id}",
         )
     return source
 
@@ -599,7 +602,7 @@ def create_condition(company_id: int, organization_id: int, **kwargs):
 
     # 骨架场景: 用户不传 parameter, 只建工艺骨架 (后续调 PUT 填数据)
     if not parameter:
-        return get_condition(condition.id, view_type="parameter")
+        return get_condition(condition.id, view_type="parameter", company_id=company_id)
 
     # parameter 自适应 flat / nested
     if "setting_process" in parameter:
@@ -623,7 +626,7 @@ def create_condition(company_id: int, organization_id: int, **kwargs):
     # 当前使用版 = 首条版本
     condition.update_info(active_parameter=new_parameter)
 
-    return get_condition(condition.id, view_type="parameter")
+    return get_condition(condition.id, view_type="parameter", company_id=company_id)
 
 
 @transaction.atomic
@@ -708,7 +711,7 @@ def update_record(
                 ERROR_PROCESS_ARCHIVE_VERSION_READONLY,
                 f"parameter_id={target_id} 是历史版本，只读不可修改；如需调整请基于该版本生成新版本",
             )
-        update_parameter(active.id, parameter_data)
+        update_parameter(active.id, parameter_data, company_id=company_id)
 
     return get_condition_frontend(condition_id, company_id=company_id)
 
@@ -961,13 +964,15 @@ def delete_condition(condition_id: int, company_id: int = None):
 def batch_delete_condition(ids: list, company_id: int = None):
     """批量软删工艺条件。
 
-    company_id 不为 None 时只软删属于该租户的记录（其他租户的 id 静默跳过）。
+    只软删属于当前租户的记录（其他租户的 id 静默跳过）；
+    company_id 为 None（超管未接管）时不删除任何记录。
     """
     ids = validate_id_list(ids, "工艺条件ID列表")
-    qs = ProcessCondition.objects.filter(id__in=ids)
-    if company_id is not None:
-        qs = qs.filter(company_id=company_id)
-    scoped_ids = list(qs.values_list("id", flat=True))
+    scoped_ids = list(
+        scope_by_tenant(ProcessCondition, company_id)
+        .filter(id__in=ids)
+        .values_list("id", flat=True)
+    )
     return ProcessCondition.batch_soft_delete(scoped_ids)
 
 
@@ -1121,7 +1126,9 @@ def get_condition_with_parameter_tree(condition_id: int, company_id: int = None)
     condition = _get_process_condition_by_id(condition_id, company_id=company_id)
     # 局部引用避免循环导入风险 (condition.py 与 parameter.py 互依)
     from process.services.parameter import get_parameter_tree
-    tree = get_parameter_tree(condition_id)
+    # 透传同一 company_id：parameter 的租户归属以 condition 为准，
+    # 不传则按「无可见数据」处理，树会整体为空
+    tree = get_parameter_tree(condition_id, company_id=company_id)
 
     return {
         "condition": condition.to_dict(),
@@ -1181,7 +1188,7 @@ def get_condition_list(
         "polymer_abbreviation": {"input": polymer_abbreviation, "column": "polymer__abbreviation", "lookup": "icontains"},
     }
     filter_kwargs = build_filters(filter_map)
-    qs = ProcessCondition.objects.filter(
+    qs = scope_by_tenant(ProcessCondition, company_id).filter(
         **filter_kwargs
     ).select_related(
         "mold", "injection_machine", "polymer"

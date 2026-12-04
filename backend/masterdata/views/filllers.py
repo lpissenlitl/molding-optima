@@ -13,6 +13,7 @@ class FillerDetailView(BaseView):
     def get(self, request, filler_id):
         """获取填充物详情。"""
         return filler_service.get_filler_info(
+            company_id=request.user.company_id,
             filler_id=filler_id
         )
 

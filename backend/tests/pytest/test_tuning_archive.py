@@ -30,6 +30,7 @@ django.setup()
 import pytest  # noqa: E402
 
 from extensions.exceptions import BizException  # noqa: E402
+from identity.models import Company  # noqa: E402
 from masterdata.models import (  # noqa: E402
     GatingSystem,
     InjectionMoldingMachine,
@@ -52,17 +53,24 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def masterdata():
-    """最小主数据：1 模具（带 1 个浇口）+ 1 机台（带 1 个射台）+ 1 材料。"""
-    mold = Mold.objects.create(mold_no="ARCH-M1", mold_name="归档测试模具")
+    """最小主数据：1 公司 + 1 模具（带 1 个浇口）+ 1 机台（带 1 个射台）+ 1 材料。
+
+    公司归属是必填前提：service 层按 company_id 收敛可见数据
+    （company_id 为 None 意为「无租户上下文」⇒ 查不到任何记录）。
+    """
+    company = Company.objects.create(name="归档测试公司", code="TUN-ARCH-TEST")
+    mold = Mold.objects.create(
+        company=company, mold_no="ARCH-M1", mold_name="归档测试模具",
+    )
     GatingSystem.objects.create(mold=mold)
     machine = InjectionMoldingMachine.objects.create(
-        brand="TEST", model="ARCH-100", device_no="DEV-ARCH",
+        company=company, brand="TEST", model="ARCH-100", device_no="DEV-ARCH",
     )
     InjectionUnit.objects.create(machine=machine, unit_code="U1")
     polymer = Polymer.objects.create(
-        abbreviation="PP", grade="ARCH-GP", manufacturer="TEST",
+        company=company, abbreviation="PP", grade="ARCH-GP", manufacturer="TEST",
     )
-    return {"mold": mold, "machine": machine, "polymer": polymer}
+    return {"company": company, "mold": mold, "machine": machine, "polymer": polymer}
 
 
 def _condition_payload(masterdata) -> dict:
@@ -78,7 +86,7 @@ def _condition_payload(masterdata) -> dict:
 def tuning_round(masterdata):
     """一条调机档：condition(origin_type=ai_recommendation) + 首轮 parameter。"""
     info = cond.create_condition(
-        company_id=None,
+        company_id=masterdata["company"].id,
         organization_id=None,
         condition={
             **_condition_payload(masterdata),
@@ -93,7 +101,9 @@ def tuning_round(masterdata):
 
 def _mark_result(parameter, result: str) -> None:
     """给某一轮补一条试模评价（result 决定该轮是否可归档）。"""
-    TuningRecord.objects.create(process_parameter=parameter, result=result)
+    TuningRecord.objects.create(
+        process_parameter=parameter, result=result, company_id=parameter.company_id,
+    )
 
 
 def _archive(parameter, masterdata) -> dict:
@@ -101,7 +111,7 @@ def _archive(parameter, masterdata) -> dict:
     return cond.archive_tuning_round_to_archive(
         source_parameter_id=parameter.id,
         condition_data=_condition_payload(masterdata),
-        company_id=None,
+        company_id=masterdata["company"].id,
         organization_id=None,
     )
 
@@ -200,7 +210,7 @@ def test_archive_rejects_missing_source(masterdata, tuning_round):
         cond.archive_tuning_round_to_archive(
             source_parameter_id=99999999,
             condition_data=_condition_payload(masterdata),
-            company_id=None,
+            company_id=masterdata["company"].id,
             organization_id=None,
         )
     assert exc.value.code == ERROR_PROCESS_PARAMETER_NOT_FOUND.code, exc.value
@@ -218,7 +228,7 @@ def test_archived_entry_appears_in_archive_list(masterdata, tuning_round):
     info = _archive(parameter, masterdata)
 
     total, items = cond.get_condition_list(
-        company_id=None, exclude_origin_type="ai_recommendation",
+        company_id=masterdata["company"].id, exclude_origin_type="ai_recommendation",
     )
     ids = [item["id"] for item in items]
     assert info["id"] in ids, "归档档应出现在工艺档案列表"

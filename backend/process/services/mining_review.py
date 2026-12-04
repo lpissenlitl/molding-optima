@@ -72,6 +72,11 @@ def _scope(queryset, company_id, is_superuser):
     【注意】**平台超管未接管时（company_id=None）看全部**；
        已接管则一律跟租户走（与 `rule.get_list_of_rule_keyword` 同口径，
        但**不并入系统演示公司** —— 候选规则是本公司挖掘产物）。
+
+    【口径说明】本函数与「业务域」（masterdata / 工艺档案）的超管语义**故意不同**：
+    候选规则是**平台级挖掘产物**，审核台需要平台视角横看各租户产出；
+    而业务域数据归属明确，超管未接管即**无可见数据**（须先接管公司）。
+    两套语义并存是有意为之，不是遗漏 —— 改口径前先确认改动落在哪个域。
     """
     if is_superuser and company_id is None:
         return queryset

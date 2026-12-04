@@ -27,7 +27,7 @@ from masterdata.models import (
     Filler,
 )
 from utils.validation import validate_pk, validate_id_list
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND, ERROR_ILLEGAL_ARGUMENT
 
 
@@ -44,10 +44,14 @@ MOLDFLOW_PROPERTY_MODELS = [
 # 内部辅助
 # ============================================================
 
-def _get_polymer_by_id(polymer_id: int) -> Polymer:
-    """通过ID获取聚合物对象（含 Moldflow 参数预加载）。"""
+def _get_polymer_by_id(polymer_id: int, company_id: int) -> Polymer:
+    """通过ID获取聚合物对象（含 Moldflow 参数预加载）。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     polymer_id = validate_pk(polymer_id, "聚合物ID")
-    polymer = Polymer.objects.filter(
+    polymer = scope_by_tenant(Polymer, company_id).filter(
         id=polymer_id
     ).prefetch_related(
         "rheology_set", "pvt_set", "mechanical_set", "shrinkage_set"
@@ -173,9 +177,9 @@ def create_polymer(company_id: int, organization_id: int, **kwargs) -> dict:
     return _build_polymer_dict(polymer)
 
 
-def get_polymer_info(polymer_id: int) -> dict:
-    """获取聚合物信息（含 Moldflow 参数）。"""
-    polymer = _get_polymer_by_id(polymer_id)
+def get_polymer_info(company_id: int, polymer_id: int) -> dict:
+    """获取聚合物信息（含 Moldflow 参数，仅限本公司）。"""
+    polymer = _get_polymer_by_id(polymer_id, company_id)
     return _build_polymer_dict(polymer)
 
 

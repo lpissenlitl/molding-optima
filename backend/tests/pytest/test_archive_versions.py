@@ -27,6 +27,7 @@ django.setup()
 import pytest  # noqa: E402
 
 from extensions.exceptions import BizException  # noqa: E402
+from identity.models import Company  # noqa: E402
 from masterdata.models import (  # noqa: E402
     GatingSystem,
     InjectionMoldingMachine,
@@ -95,17 +96,24 @@ def _setting_process(pres1: float = 50.0) -> dict:
 
 @pytest.fixture
 def masterdata():
-    """最小主数据：1 模具（带 1 个浇口）+ 1 机台（带 1 个射台）+ 1 材料。"""
-    mold = Mold.objects.create(mold_no="ARCH-M1", mold_name="档案测试模具")
+    """最小主数据：1 公司 + 1 模具（带 1 个浇口）+ 1 机台（带 1 个射台）+ 1 材料。
+
+    公司归属是必填前提：service 层按 company_id 收敛可见数据
+    （company_id 为 None 意为「无租户上下文」⇒ 查不到任何记录）。
+    """
+    company = Company.objects.create(name="档案测试公司", code="ARCH-TEST")
+    mold = Mold.objects.create(
+        company=company, mold_no="ARCH-M1", mold_name="档案测试模具",
+    )
     GatingSystem.objects.create(mold=mold)
     machine = InjectionMoldingMachine.objects.create(
-        brand="TEST", model="ARCH-100", device_no="DEV-ARCH",
+        company=company, brand="TEST", model="ARCH-100", device_no="DEV-ARCH",
     )
     InjectionUnit.objects.create(machine=machine, unit_code="U1")
     polymer = Polymer.objects.create(
-        abbreviation="PP", grade="ARCH-GP", manufacturer="TEST",
+        company=company, abbreviation="PP", grade="ARCH-GP", manufacturer="TEST",
     )
-    return {"mold": mold, "machine": machine, "polymer": polymer}
+    return {"company": company, "mold": mold, "machine": machine, "polymer": polymer}
 
 
 def _condition_payload(masterdata) -> dict:
@@ -120,7 +128,7 @@ def _condition_payload(masterdata) -> dict:
 def _create_archive(masterdata, parent_parameter_id=None) -> ProcessCondition:
     """建一条工艺档案（condition + 首条 parameter），返回 condition 实例。"""
     info = cond.create_condition(
-        company_id=None,
+        company_id=masterdata["company"].id,
         organization_id=None,
         condition=_condition_payload(masterdata),
         parameter={"inj_pres_1": 50.0, "inj_spd_1": 80.0},
@@ -134,7 +142,9 @@ def archive(masterdata):
     """一条有 2 个版本的档案：v1（链首）+ v2（当前使用版）。"""
     condition = _create_archive(masterdata)
     v1 = condition.process_parameters.order_by("seq_idx", "id").first()
-    v2 = ProcessParameter.objects.create(process_condition=condition, inj_pres_1=52.0)
+    v2 = ProcessParameter.objects.create(
+        process_condition=condition, inj_pres_1=52.0, company=masterdata["company"],
+    )
     condition.update_info(active_parameter=v2)
     return {"condition": condition, "v1": v1, "v2": v2}
 
@@ -144,7 +154,7 @@ def archive(masterdata):
 # ---------------------------------------------------------------------------
 
 
-def test_append_version_moves_pointer_and_increments_seq(archive):
+def test_append_version_moves_pointer_and_increments_seq(masterdata, archive):
     """追加新版本 ⇒ 指针指向新条、seq_idx 递增、parent 指向基准版。"""
     condition = archive["condition"]
     base = archive["v1"]
@@ -155,6 +165,7 @@ def test_append_version_moves_pointer_and_increments_seq(archive):
         parameter_data={"setting_process": _setting_process(pres1=55.0)},
         change_note="设备磨损，微调一段注射压力",
         param_source="manual_adjusted",
+        company_id=masterdata["company"].id,
     )
 
     new_id = result["id"]
@@ -170,12 +181,13 @@ def test_append_version_moves_pointer_and_increments_seq(archive):
     assert new_param.param_source == "manual_adjusted", new_param.param_source
 
 
-def test_append_version_returns_changed_fields_summary(archive):
+def test_append_version_returns_changed_fields_summary(masterdata, archive):
     """追加版本返回变更摘要（字段名 + 中文标签 + 旧值 → 新值）。"""
     result = cond.append_parameter_version(
         condition_id=archive["condition"].id,
         base_parameter_id=archive["v1"].id,
         parameter_data={"setting_process": _setting_process(pres1=55.0)},
+        company_id=masterdata["company"].id,
     )
 
     changed = {item["field"]: item for item in result["changed_fields"]}
@@ -195,6 +207,7 @@ def test_append_version_rejects_base_from_other_archive(masterdata, archive):
             condition_id=archive["condition"].id,
             base_parameter_id=other_param.id,
             parameter_data={"setting_process": _setting_process()},
+            company_id=masterdata["company"].id,
         )
     assert exc.value.code == ERROR_PROCESS_PARAMETER_NOT_FOUND.code, exc.value
 
@@ -204,7 +217,7 @@ def test_append_version_rejects_base_from_other_archive(masterdata, archive):
 # ---------------------------------------------------------------------------
 
 
-def test_update_record_rejects_history_version(archive):
+def test_update_record_rejects_history_version(masterdata, archive):
     """就地改历史版本 ⇒ 报「历史版本只读」，并提示基于该版本生成新版本。"""
     with pytest.raises(BizException) as exc:
         cond.update_record(
@@ -213,12 +226,13 @@ def test_update_record_rejects_history_version(archive):
                 "parameter_id": archive["v1"].id,
                 "setting_process": _setting_process(pres1=60.0),
             },
+            company_id=masterdata["company"].id,
         )
     assert exc.value.code == ERROR_PROCESS_ARCHIVE_VERSION_READONLY.code, exc.value
     assert "只读" in str(exc.value), str(exc.value)
 
 
-def test_update_record_allows_active_version(archive):
+def test_update_record_allows_active_version(masterdata, archive):
     """就地改当前使用版 ⇒ 成功（历史版只读的另一半：当前版可改）。"""
     cond.update_record(
         archive["condition"].id,
@@ -226,6 +240,7 @@ def test_update_record_allows_active_version(archive):
             "parameter_id": archive["v2"].id,
             "setting_process": _setting_process(pres1=60.0),
         },
+        company_id=masterdata["company"].id,
     )
 
     archive["v2"].refresh_from_db()
@@ -286,7 +301,7 @@ def test_create_condition_from_version_marks_derivation_origin(masterdata, archi
     info = cond.create_condition_from_version(
         source_parameter_id=source_param.id,
         condition_data=_condition_payload(masterdata),
-        company_id=None,
+        company_id=masterdata["company"].id,
         organization_id=None,
     )
 

@@ -13,6 +13,7 @@ class AuxiliaryEquipmentDetailView(BaseView):
     def get(self, request, auxiliary_equipment_id):
         """获取辅助装置详情。"""
         return auxiliary_service.get_auxiliary_equipment_info(
+            company_id=request.user.company_id,
             auxiliary_equipment_id=auxiliary_equipment_id
         )
     

@@ -108,6 +108,28 @@ def build_filters(filter_map: dict):
     return filters
 
 
+def scope_by_tenant(model_cls, company_id):
+    """按租户收敛查询集。
+
+    租户可见性口径：
+    - company_id 为 None（超管未接管）⇒ 恒空查询集 —— 超管未接管看不到任何业务数据；
+    - 其余 ⇒ 只保留本公司且未软删的行。
+
+    【注意】company_id 为 None 时**不能**把 None 直接塞进 filter —— Django 会翻译成
+    ``company_id IS NULL``，命中归属为空的脏数据。恒空查询集是显式口径。
+
+    Args:
+        model_cls: 业务模型类（需具备 company_id 与 is_deleted 字段）
+        company_id: 租户公司 ID；None 表示无租户上下文
+
+    Returns:
+        QuerySet: 已按租户收敛的查询集
+    """
+    if company_id is None:
+        return model_cls.objects.none()
+    return model_cls.objects.filter(company_id=company_id, is_deleted=False)
+
+
 class QueryFilterBuilder:
     def __init__(self):
         self.map = {}

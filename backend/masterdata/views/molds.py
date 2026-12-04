@@ -13,6 +13,7 @@ class MoldDetailView(BaseView):
     def get(self, request, mold_id):
         """获取模具信息。"""
         return mold_service.get_mold_info(
+            company_id=request.user.company_id,
             mold_id=mold_id
         )
     

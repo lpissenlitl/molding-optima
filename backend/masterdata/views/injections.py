@@ -13,6 +13,7 @@ class InjectionMachineDetailView(BaseView):
     def get(self, request, injection_machine_id):
         """获取注塑机详情。"""
         return injection_service.get_injection_machine_info(
+            company_id=request.user.company_id,
             injection_machine_id=injection_machine_id
         )
 

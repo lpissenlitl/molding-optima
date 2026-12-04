@@ -1,6 +1,6 @@
 from masterdata.models import Filler
 from utils.validation import validate_id_list, validate_pk
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND
 
 
@@ -12,18 +12,24 @@ def create_filler(company_id: int, organization_id: int, **kwargs):
     return filler.to_dict()
 
 
-def _get_filler_by_id(filler_id: int) -> Filler:
-    """通过 id 获取填充物对象。"""
+def _get_filler_by_id(filler_id: int, company_id: int) -> Filler:
+    """通过 id 获取填充物对象。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     filler_id = validate_pk(filler_id, "填充物ID")
-    filler = Filler.objects.filter(id=filler_id).first()
+    filler = scope_by_tenant(Filler, company_id).filter(
+        id=filler_id
+    ).first()
     if not filler:
         raise BizException(ERROR_DATA_NOT_FOUND, "填充物不存在")
     return filler
 
 
-def get_filler_info(filler_id: int) -> dict:
-    """获取填充物信息。"""
-    filler = _get_filler_by_id(filler_id)
+def get_filler_info(company_id: int, filler_id: int) -> dict:
+    """获取填充物信息（仅限本公司）。"""
+    filler = _get_filler_by_id(filler_id, company_id)
     return filler.to_dict()
 
 

@@ -1,6 +1,6 @@
 from masterdata.models import AuxiliaryEquipment
 from utils.validation import validate_id_list, validate_pk
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND
 
 
@@ -12,18 +12,24 @@ def create_auxiliary_equipment(company_id: int, organization_id: int, **kwargs):
     return auxiliary_equipment.to_dict()
 
 
-def _get_auxiliary_equipment(auxiliary_equipment_id: int) -> AuxiliaryEquipment:
-    """获取辅助设备对象。"""
+def _get_auxiliary_equipment(auxiliary_equipment_id: int, company_id: int) -> AuxiliaryEquipment:
+    """获取辅助设备对象。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     auxiliary_equipment_id = validate_pk(auxiliary_equipment_id, "辅助设备ID")
-    auxiliary_equipment = AuxiliaryEquipment.objects.filter(id=auxiliary_equipment_id).first()
+    auxiliary_equipment = scope_by_tenant(AuxiliaryEquipment, company_id).filter(
+        id=auxiliary_equipment_id
+    ).first()
     if not auxiliary_equipment:
         raise BizException(ERROR_DATA_NOT_FOUND, "辅助设备不存在")
     return auxiliary_equipment
 
 
-def get_auxiliary_equipment_info(auxiliary_equipment_id: int) -> dict:
-    """获取辅助设备信息。"""
-    auxiliary_equipment = _get_auxiliary_equipment(auxiliary_equipment_id)
+def get_auxiliary_equipment_info(company_id: int, auxiliary_equipment_id: int) -> dict:
+    """获取辅助设备信息（仅限本公司）。"""
+    auxiliary_equipment = _get_auxiliary_equipment(auxiliary_equipment_id, company_id)
     return auxiliary_equipment.to_dict()
 
 

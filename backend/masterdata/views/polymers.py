@@ -13,6 +13,7 @@ class PolymerDetailView(BaseView):
     def get(self, request, polymer_id):
         """获取单个聚合物信息。"""
         return polymer_service.get_polymer_info(
+            company_id=request.user.company_id,
             polymer_id=polymer_id
         )
     

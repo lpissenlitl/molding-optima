@@ -13,7 +13,8 @@ from utils.validation import validate_pk, validate_id_list
 from utils.db import (
     parse_ordering,
     paginate_queryset,
-    build_filters
+    build_filters,
+    scope_by_tenant
 )
 from masterdata.services.project_service import create_project
 from utils.objects import safe_get
@@ -24,10 +25,14 @@ import re
 # 辅助函数
 # ============================================================
 
-def _get_mold_by_id(mold_id: int) -> Mold:
-    """根据模具ID获取模具对象（含关联数据预加载）。"""
+def _get_mold_by_id(mold_id: int, company_id: int) -> Mold:
+    """根据模具ID获取模具对象（含关联数据预加载）。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     mold_id = validate_pk(mold_id, "模具ID")
-    mold = Mold.objects.filter(
+    mold = scope_by_tenant(Mold, company_id).filter(
         pk=mold_id
     ).select_related("project").prefetch_related(
         "gating_systems__cavities__gates",
@@ -150,15 +155,15 @@ def create_mold(user: User, **kwargs):
     return _build_mold_dict(mold)
 
 
-def get_mold_info(mold_id: int) -> dict:
-    """获取模具信息。"""
-    mold = _get_mold_by_id(mold_id)
+def get_mold_info(company_id: int, mold_id: int) -> dict:
+    """获取模具信息（仅限本公司）。"""
+    mold = _get_mold_by_id(mold_id, company_id)
     return _build_mold_dict(mold)
 
 
 def update_mold_info(company_id: int, mold_id: int, **kwargs) -> dict:
-    """更新模具信息。"""
-    mold = _get_mold_by_id(mold_id)
+    """更新模具信息（仅限本公司）。"""
+    mold = _get_mold_by_id(mold_id, company_id)
     _validate_mold_no_unique(company_id, kwargs.get("mold_no"), exclude_id=mold_id)
 
     with transaction.atomic():

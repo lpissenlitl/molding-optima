@@ -49,6 +49,7 @@ from process.exceptions import (
 from process.models.condition import ProcessCondition
 from process.models.parameter import ProcessParameter
 from process.models.tuning_record import TuningRecord
+from utils.db import scope_by_tenant
 from utils.objects import safe_json
 from .shared.spec_extract import (  # 参数提取专区（优化 / 初始化两条链路共用；按需自取）
     build_machine_info_from_snapshot,
@@ -279,15 +280,15 @@ class ParameterInitializeService:
 
         with transaction.atomic():
             # Step 1: 入口适配
-            mold = Mold.objects.filter(pk=mold_id).first()
+            mold = scope_by_tenant(Mold, company_id).filter(pk=mold_id).first()
             if mold is None:
                 raise BizException(ERROR_MOLD_NOT_FOUND, f"模具不存在: id={mold_id}")
 
-            machine = InjectionMoldingMachine.objects.filter(pk=injection_machine_id).first()
+            machine = scope_by_tenant(InjectionMoldingMachine, company_id).filter(pk=injection_machine_id).first()
             if machine is None:
                 raise BizException(ERROR_MACHINE_NOT_FOUND, f"注塑机不存在: id={injection_machine_id}")
 
-            polymer = Polymer.objects.filter(pk=polymer_id).first()
+            polymer = scope_by_tenant(Polymer, company_id).filter(pk=polymer_id).first()
             if polymer is None:
                 raise BizException(ERROR_POLYMER_NOT_FOUND, f"材料不存在: id={polymer_id}")
 
@@ -383,7 +384,7 @@ class ParameterInitializeService:
         with transaction.atomic():
             # Step 1: 入口适配（读源 condition 拿元数据）
             source = (
-                ProcessCondition.objects
+                scope_by_tenant(ProcessCondition, company_id)
                 .select_related('mold', 'injection_machine', 'polymer')
                 .filter(pk=source_condition_id)
                 .first()
@@ -401,13 +402,13 @@ class ParameterInitializeService:
             source_injection_index = source.injection_index or 0
 
             # Step 2a: 重新检索最新 masterdata
-            mold = Mold.objects.filter(pk=source_mold_id).first()
+            mold = scope_by_tenant(Mold, company_id).filter(pk=source_mold_id).first()
             if mold is None:
                 raise BizException(ERROR_MOLD_NOT_FOUND, f"模具不存在: id={source_mold_id}")
-            machine = InjectionMoldingMachine.objects.filter(pk=source_machine_id).first()
+            machine = scope_by_tenant(InjectionMoldingMachine, company_id).filter(pk=source_machine_id).first()
             if machine is None:
                 raise BizException(ERROR_MACHINE_NOT_FOUND, f"注塑机不存在: id={source_machine_id}")
-            polymer = Polymer.objects.filter(pk=source_polymer_id).first()
+            polymer = scope_by_tenant(Polymer, company_id).filter(pk=source_polymer_id).first()
             if polymer is None:
                 raise BizException(ERROR_POLYMER_NOT_FOUND, f"材料不存在: id={source_polymer_id}")
 

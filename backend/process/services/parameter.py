@@ -21,11 +21,11 @@
 
 应用场景:
 - 按 parameter_id 查单条     (GET 详情)
-- 按 condition_id 查版本树    (condition_id 可选, 不传则查全表)
+- 按 condition_id 查版本树    (condition_id 可选, 不传则查本租户全部)
 - 写操作                     update_parameter / delete_parameter
 
 设计原则:
-- 写操作仅凭 parameter_id 定位, 归属校验靠 parameter 自带的 process_condition_id
+- 写操作仅凭 parameter_id 定位，归属校验按所属 condition 的租户（company_id）
 - 关系字段不允许通过本服务修改（见 PARAMETER_LOCKED_FIELDS）
 - 版本树查询不影响数据（只读）
 """
@@ -49,7 +49,7 @@ from .shared.param_precision import (  # 导入参数精度口径（与优化 / 
 )
 from process.exceptions import ERROR_PROCESS_ROUND_SEALED
 from process.models import ProcessParameter, ProcessCondition, TuningRecord
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 
 from .tuning import is_round_sealed, snapshot_parameter
 
@@ -91,19 +91,70 @@ PARAMETER_LOCKED_FIELDS = frozenset({
 # 私有工具函数
 # ============================================================================
 
-def _get_parameter_by_id(parameter_id: int) -> ProcessParameter:
+def _tenant_parameter_qs(company_id: int = None, include_deleted: bool = False):
+    """按所属工艺条件的租户收敛 parameter 查询集。
+
+    parameter 是 condition 的子资源，租户归属以 **condition** 为准
+    （parameter 自身的 company_id 可能为空，不足以作归属判据）。
+    company_id 为 None（超管未接管）时无可见数据。
+
+    Args:
+        company_id: 租户公司 ID；None 表示无租户上下文
+        include_deleted: True 时用 all_objects（不过滤软删）——
+            写路径需要保留原有的软删语义（幂等删除等场景）
+
+    Returns:
+        QuerySet: 已按租户收敛的查询集
+    """
+    if company_id is None:
+        return ProcessParameter.objects.none()
+    manager = ProcessParameter.all_objects if include_deleted else ProcessParameter.objects
+    return manager.filter(process_condition__company_id=company_id)
+
+
+def _get_parameter_by_id(parameter_id: int, company_id: int = None) -> ProcessParameter:
     """获取工艺参数对象（带 condition + parent 预加载）。
+
+    租户归属以**所属工艺条件**为准（parameter 是 condition 的子资源）：
+    跨租户按 id 访问按「不存在」处理，口径与 condition 详情端点一致。
+    company_id 为 None（超管未接管）时无可见数据。
 
     Raises:
         BizException: 工艺参数不存在
     """
     try:
-        return ProcessParameter.all_objects.select_related(
+        return _tenant_parameter_qs(company_id).select_related(
             "process_condition",
             "parent_param",
-        ).get(id=parameter_id, is_deleted=False)
+        ).get(id=parameter_id)
     except ProcessParameter.DoesNotExist:
         raise BizException(ERROR_DATA_NOT_FOUND, f"工艺参数不存在: id={parameter_id}")
+
+
+def get_parameter_object(
+    parameter_id: int, company_id: int = None, include_deleted: bool = False
+) -> ProcessParameter:
+    """按 id 定位 parameter ORM 对象（归属按所属 condition 的租户校验）。
+
+    供需要原始对象的写路径 / 评价路径使用；只需序列化结果时走 get_parameter。
+
+    Args:
+        parameter_id: 工艺参数 ID
+        company_id: 租户公司 ID；None 表示无租户上下文（超管未接管）
+        include_deleted: True 时不过滤软删记录（写路径保留原有软删语义）
+
+    Returns:
+        ProcessParameter: parameter ORM 对象
+
+    Raises:
+        BizException: 工艺参数不存在（含跨租户访问）
+    """
+    parameter_obj = _tenant_parameter_qs(company_id, include_deleted=include_deleted).filter(
+        id=parameter_id
+    ).first()
+    if not parameter_obj:
+        raise BizException(ERROR_DATA_NOT_FOUND, f"工艺参数不存在: id={parameter_id}")
+    return parameter_obj
 
 
 # ============================================================================
@@ -115,17 +166,22 @@ def _get_parameter_by_id(parameter_id: int) -> ProcessParameter:
 # 版本树查询（只读）
 # ============================================================================
 
-def get_parameter_tree(condition_id: int = None) -> List[dict]:
+def get_parameter_tree(condition_id: int = None, company_id: int = None) -> List[dict]:
     """获取版本树（树形结构）。
 
     业务: 工艺优化页 / 工艺详情页展示调机历史树。
 
     condition_id 语义:
       - 传 -> 过滤该 condition 下的 parameter 构造树
-      - 不传 -> 查全表构造树 (后台 / 集成 API 场景)
+      - 不传 -> 查本租户全部构造树 (后台 / 集成 API 场景)
+
+    租户归属以**所属工艺条件**为准（parameter 是 condition 的子资源）：
+    跨租户按 id 访问按「不存在」处理，口径与 condition 详情端点一致。
+    company_id 为 None（超管未接管）时无可见数据。
 
     Args:
         condition_id: 工艺条件 ID (可选)
+        company_id: 租户公司 ID；None 表示无租户上下文（超管未接管）
 
     Returns:
         list: 根节点列表（每个节点含 children 字段递归子树）
@@ -142,13 +198,13 @@ def get_parameter_tree(condition_id: int = None) -> List[dict]:
             ]
     """
     # condition_id 仅在传时才校验存在 (过滤前预检, 避免空结果歧义)
-    if condition_id is not None and not ProcessCondition.objects.filter(
+    if condition_id is not None and not scope_by_tenant(ProcessCondition, company_id).filter(
         id=condition_id
     ).exists():
         raise BizException(ERROR_DATA_NOT_FOUND, f"工艺条件不存在: id={condition_id}")
 
     # 一次性查出所有 parameter（按 seq_idx, id 排序——便于稳定遍历）
-    qs = ProcessParameter.objects.all()
+    qs = _tenant_parameter_qs(company_id)
     if condition_id is not None:
         qs = qs.filter(process_condition_id=condition_id)
     parameters = qs.order_by("seq_idx", "id").values(
@@ -274,6 +330,7 @@ def resolve_lineage_source(condition: ProcessCondition) -> dict | None:
 
 
 def list_parameters(
+    company_id: int = None,
     condition_id: int = None,
     parent_seq_idx: int = None,
     seq_idx: int = None,
@@ -289,7 +346,7 @@ def list_parameters(
 
     condition_id 语义:
       - 传 -> 过滤该 condition 下的 parameter
-      - 不传 -> 查全表 (后台 / 集成 API 场景)
+      - 不传 -> 查本租户全部 (后台 / 集成 API 场景)
 
     与 get_parameter_tree 的区别:
     - 本函数返回平铺列表 (用于参数详情页列出全部版本)
@@ -298,7 +355,8 @@ def list_parameters(
     与 records list 风格一致: 过滤 (param_source / seq_idx / time range) + 分页。
 
     Args:
-        condition_id:   工艺条件 ID (可选, 不传 = 查全表)
+        company_id:     租户公司 ID（按所属 condition 收敛；None 时无可见数据）
+        condition_id:   工艺条件 ID (可选, 不传 = 查本租户全部)
         parent_seq_idx: 按父参数模次序号过滤 (父节点的 seq_idx，调机树定位场景)
         seq_idx:        按序列序号过滤 (找特定版本)
         parameter_no:   工艺参数编号 (icontains 模糊匹配)
@@ -316,7 +374,7 @@ def list_parameters(
         BizException: condition_id 存在但 condition 不存在
     """
     # condition_id 仅在传时才校验存在 (过滤前预检, 避免返回空结果歧义)
-    if condition_id is not None and not ProcessCondition.objects.filter(
+    if condition_id is not None and not scope_by_tenant(ProcessCondition, company_id).filter(
         id=condition_id, is_deleted=False
     ).exists():
         raise BizException(ERROR_DATA_NOT_FOUND, f"工艺条件不存在: id={condition_id}")
@@ -332,7 +390,7 @@ def list_parameters(
 
     # 只列未删除记录：objects 是 SoftDeleteManager（自动过滤 is_deleted=False）；
     # all_objects 是普通 Manager，会把已删版本一并返回
-    qs = ProcessParameter.objects.filter(**filter_kwargs)
+    qs = _tenant_parameter_qs(company_id).filter(**filter_kwargs)
     if condition_id is not None:
         qs = qs.filter(process_condition_id=condition_id)
 
@@ -357,10 +415,10 @@ def list_parameters(
     )
 
 
-def get_parameter(parameter_id: int) -> dict:
+def get_parameter(parameter_id: int, company_id: int = None) -> dict:
     """获取指定 parameter（GET 详情端点用）。
 
-    仅凭 parameter_id 定位（parameter.process_condition_id 自带归属）。
+    仅凭 parameter_id 定位，归属按所属 condition 的租户校验。
 
     区别于 condition.get_condition(condition_id)：
     - condition.get_condition 返回 condition + 最新 parameter
@@ -372,14 +430,14 @@ def get_parameter(parameter_id: int) -> dict:
     Raises:
         BizException: parameter 不存在或已软删
     """
-    parameter_obj = _get_parameter_by_id(parameter_id)
+    parameter_obj = _get_parameter_by_id(parameter_id, company_id)
     return parameter_obj.to_dict()
 
 
-def update_parameter(parameter_id: int, parameter: dict) -> dict:
+def update_parameter(parameter_id: int, parameter: dict, company_id: int = None) -> dict:
     """更新指定 parameter（PUT 端点用）。
 
-    仅凭 parameter_id 定位（parameter.process_condition_id 自带归属）。
+    仅凭 parameter_id 定位，归属按所属 condition 的租户校验。
 
     parameter 自适应两种格式, 由本函数智能识别:
     - 含 'setting_process' key → NEST (前端 UI 格式), 调 _frontend_to_condition_dict 转 FLAT
@@ -398,7 +456,7 @@ def update_parameter(parameter_id: int, parameter: dict) -> dict:
     Raises:
         BizException: parameter 不存在 / parameter.setting_process 为空 / 该轮次已封存
     """
-    parameter_obj = ProcessParameter.all_objects.filter(id=parameter_id).first()
+    parameter_obj = _tenant_parameter_qs(company_id, include_deleted=True).filter(id=parameter_id).first()
     if not parameter_obj:
         raise BizException(
             ERROR_DATA_NOT_FOUND,
@@ -473,20 +531,16 @@ def clone_round_from_parameter(parameter_id: int, company_id: int = None) -> dic
     Raises:
         BizException: 源轮不存在 / 跨租户访问
     """
-    source = ProcessParameter.objects.filter(id=parameter_id).first()
+    if company_id is None:
+        raise BizException(
+            ERROR_ACCESS_DENIED,
+            f"无权克隆其他公司的工艺参数: parameter_id={parameter_id}",
+        )
+    source = _tenant_parameter_qs(company_id).filter(id=parameter_id).first()
     if not source:
         raise BizException(
             ERROR_DATA_NOT_FOUND,
             f"parameter 不存在: id={parameter_id}",
-        )
-    if (
-        company_id is not None
-        and source.company_id is not None
-        and source.company_id != company_id
-    ):
-        raise BizException(
-            ERROR_ACCESS_DENIED,
-            f"无权克隆其他公司的工艺参数: parameter_id={parameter_id}",
         )
 
     # 只拷工艺标量字段（快照口径：排除元数据 / 关系 / 来源标记 / 版本序号）
@@ -525,15 +579,15 @@ def clone_round_from_parameter(parameter_id: int, company_id: int = None) -> dic
     return new_param.to_dict()
 
 
-def delete_parameter(parameter_id: int) -> None:
+def delete_parameter(parameter_id: int, company_id: int = None) -> None:
     """软删指定 parameter（DELETE 端点用）。
 
-    仅凭 parameter_id 定位（parameter.process_condition_id 自带归属）。
+    仅凭 parameter_id 定位，归属按所属 condition 的租户校验。
 
     调机树完整性：存在未删除子节点时拒绝删除——否则子节点会被 get_parameter_tree
     当作孤儿“提根”，丢失其版本归属。需先删子节点。
     """
-    parameter_obj = ProcessParameter.all_objects.filter(id=parameter_id).first()
+    parameter_obj = _tenant_parameter_qs(company_id, include_deleted=True).filter(id=parameter_id).first()
     if not parameter_obj:
         raise BizException(
             ERROR_DATA_NOT_FOUND,

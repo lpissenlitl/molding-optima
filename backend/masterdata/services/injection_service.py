@@ -1,7 +1,7 @@
 from django.db import transaction
 from masterdata.models import InjectionMoldingMachine, InjectionUnit
 from utils.validation import validate_pk, validate_id_list
-from utils.db import build_filters, parse_ordering, paginate_queryset
+from utils.db import build_filters, parse_ordering, paginate_queryset, scope_by_tenant
 from extensions.exceptions import BizException, ERROR_REQUIRED_FIELD, ERROR_DATA_NOT_FOUND, ERROR_DATA_FOUND
 
 
@@ -25,10 +25,14 @@ def create_injection_machine(company_id: int, organization_id: int, **kwargs):
     return _build_injection_machine_dict(injection_machine)
 
 
-def _get_injection_machine(injection_machine_id: int) -> InjectionMoldingMachine:
-    """获取注塑机对象。"""
+def _get_injection_machine(injection_machine_id: int, company_id: int) -> InjectionMoldingMachine:
+    """获取注塑机对象。
+
+    company_id 为租户过滤条件：跨租户按 id 访问按「不存在」处理，
+    口径与列表端点一致 —— 列表里看不到的记录，详情也不允许按 id 直接访问。
+    """
     injection_machine_id = validate_pk(injection_machine_id, "注塑机ID")
-    injection_machine = InjectionMoldingMachine.objects.filter(
+    injection_machine = scope_by_tenant(InjectionMoldingMachine, company_id).filter(
         pk=injection_machine_id
     ).prefetch_related(
         "injection_units"
@@ -60,15 +64,15 @@ def _validate_device_no_unique(company_id: int, device_no: str, exclude_id: int 
         raise BizException(ERROR_DATA_FOUND, f"设备编号 {device_no} 已存在，请勿重复添加！")
 
 
-def get_injection_machine_info(injection_machine_id: int) -> dict:
-    """获取注塑机信息。"""
-    injection_machine = _get_injection_machine(injection_machine_id)
+def get_injection_machine_info(company_id: int, injection_machine_id: int) -> dict:
+    """获取注塑机信息（仅限本公司）。"""
+    injection_machine = _get_injection_machine(injection_machine_id, company_id)
     return _build_injection_machine_dict(injection_machine)
 
 
 def update_injection_machine(company_id: int, injection_machine_id: int, **kwargs) -> dict:
-    """更新注塑机信息。"""
-    injection_machine = _get_injection_machine(injection_machine_id)
+    """更新注塑机信息（仅限本公司）。"""
+    injection_machine = _get_injection_machine(injection_machine_id, company_id)
     _validate_device_no_unique(company_id, kwargs.get("device_no"), exclude_id=injection_machine_id)
 
     with transaction.atomic():

@@ -13,6 +13,7 @@ class ProjectDetailView(BaseView):
     def get(self, request, project_id):
         """获取项目信息。"""
         return project_service.get_project_info(
+            company_id=request.user.company_id,
             project_id=project_id
         )
     
