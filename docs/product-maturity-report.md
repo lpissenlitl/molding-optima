@@ -1,7 +1,7 @@
 # molding-optima 产品成熟度评估报告
 
 > **文档性质**：产品成熟度体检报告（评估快照）—— 不是实时口径文档，不承载现行业务规则。
-> **评估基线**：`main` 分支 `5c2071c`（2026-12-04），工作区干净（`git status` 无改动）。
+> **评估基线**：`main` 分支 `382a8ea`（2026-12-04）。P0-3 的事实描述针对该基线的代码状态；同批已按同一口径实施加固（见 P0-3「本轮处置」段）。
 > **评估方法**：静态代码/配置/文档核对 + 目录级资产盘点。**未执行压测、未做浏览器实测、未做渗透测试**（局限见 §七）。
 > **结论口径**：本报告只陈述「代码与配置里有什么 / 没有什么」。凡涉及取舍与排期的条目均为**建议**，**未经拍板**，不得据此直接实施。
 
@@ -90,8 +90,8 @@
 | 产品功能闭环 | **3.5** | 主链路闭环完整（设参→调机→归档→移植→规则挖掘审核）；缺导入、通知、报表深化、用户侧文档 |
 | 算法资产与知识沉淀 | **3.5** | 规则库分层 + 可移植 + 版本血缘 + 挖掘审核闭环齐备；LLM 占位、挖掘算法未接入 Registry、置信度/lift 未进推理 |
 | 工程质量与交付 | **2.0** | 算法侧护栏强，但 CI 实际不可用、无容器化与部署资产、前端零自动化测试 |
-| 安全基线 | **1.5** | 硬编码密钥 + `DEBUG=True` + CORS 全开 + 密码策略关闭；存在跨租户读写越权路径 |
-| 多租户与权限（RBAC） | **2.0** | 租户字段与超管接管机制齐备；权限码体系后端未消费、越权读写路径存在 |
+| 安全基线 | **1.5** | 硬编码密钥 + `DEBUG=True` + CORS 全开 + 密码策略关闭；跨租户读写越权路径已在本轮修复并配护栏，但 P0-2 的生产配置基线整体未动 |
+| 多租户与权限（RBAC） | **2.0** | 租户字段与超管接管机制齐备、跨租户越权路径已修复；权限码体系后端仍未消费，RBAC 未落地 |
 | 可观测性与运维 | **1.5** | 有文件日志与降级专档；无请求链路日志、无指标与告警、health 不探活 DB、无备份恢复方案 |
 | 体验与交付物 | **2.0** | 组件库与样式体系统一；缺新手引导、错误边界、API 契约文档、用户手册 |
 | 商业化就绪度 | **1.5** | 多租户与接管机制具备基础；无 license、订阅、配额、数据隔离 SLA |
@@ -124,14 +124,24 @@
 
 #### P0-3 租户隔离存在越权读写路径（IDOR）
 
-- **现象**：模具模块的读写路径**没有一致地按 `company_id` 收敛**：
-  - `get_mold_info(mold_id)` → `_get_mold_by_id()` 只按主键过滤，**不带租户条件** ⇒ A 租户可读 B 租户模具详情；
-  - `update_mold_info(company_id, mold_id, ...)` 内部同样走 `_get_mold_by_id(mold_id)`，`company_id` 仅用于「模具编号唯一性校验」⇒ **A 租户可改 B 租户模具**；
-  - `delete_mold` 才做了 `company_id` 过滤（写操作内部有漏洞、删操作没有）。
-- **证据**：`backend/masterdata/services/mold_service.py:27-38`（`_get_mold_by_id`）、`153-156`（`get_mold_info`）、`159-179`（`update_mold_info`）、`182-187`（`delete_mold`）；调用方 `backend/masterdata/views/molds.py:12-17`（GET 未传 `company_id`）、`19-27`（PUT 传了但服务层不校验归属）。
-- **影响**：多租户 SaaS 的**数据隔离红线被穿透**；这是信任问题，不只是缺陷 —— 一旦被客户发现，交付与法务风险都很高。
+- **现象**：masterdata **并非没有隔离设计** —— 写路径（创建 / 更新 / 删除 / 批量删）与列表路径**已按 `company_id` 收敛**；未收敛的是**详情读**与**跨域取数**两类路径：
+  - **详情读（6 个 service 同形）**：`get_mold_info` / `get_polymer_info` / `get_injection_machine_info` / `get_auxiliary_equipment_info` / `get_filler_info` / `get_project_info` 内部走 `_get_*_by_id()`，只按主键过滤、**不带租户条件** ⇒ A 租户可读 B 租户主数据详情；同文件的 `update_*` 沿用同一取数函数 ⇒ 亦可改；
+  - **建档取主数据**：`parameter_initialize.initialize_from_masterdata` 与 `condition._create_process_condition` 按 id 取模具 / 机台 / 材料时**不带租户条件** ⇒ 可用他人主数据建档，污染自身租户档案；
+  - **工艺参数按 id 直取（写路径，严重度最高）**：`parameter._get_parameter_by_id` 只按主键定位，`ParameterDetailView` 的 GET / PUT / DELETE 三个端点**均未传租户条件** ⇒ **A 租户可读、改、删 B 租户工艺参数**；
+  - **列表 / 树形查询**：`parameter.list_parameters` 与 `parameter.get_parameter_tree` 无租户过滤，`ParameterListView` / `ParameterTreeView` 可拉全量跨租户数据。
+- **超管口径不一致**：工艺域多处 service 签名为 `company_id: int = None` 且 `None` 意为「**不过滤**」 ⇒ 超管未接管时可见 / 可改全租户工艺档案（与 masterdata 域「按 id 严格过滤」口径相反）。
+- **证据**：`backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（各自的 `_get_*_by_id` / `get_*_info`）；`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（GET 详情未传 `company_id`）；`backend/process/services/parameter_initialize.py`（入口适配取主数据）；`backend/process/services/condition.py:404-408`（创建工艺条件取主数据）；`backend/process/services/parameter.py:94-103`（`_get_parameter_by_id`）；`backend/process/views/processes.py:351-409`（参数列表 / 详情 / 树形端点）；`backend/process/services/condition.py`（14 处 `company_id: int = None` 签名）。
+- **影响**：多租户 SaaS 的**数据隔离红线被穿透**；其中「工艺参数按 id 直取」是**可改删他人数据**的写路径，严重度高于其余读路径；这是信任问题，不只是缺陷 —— 一旦被客户发现，交付与法务风险都很高。
 - **建议**：① 建立「租户可见性统一入口」（所有按 id 取数的 service 函数必须带 `company_id` 且强制过滤）；② 对全仓同类 `get_*_info(id)` 做一次横向排查（材料 / 设备 / 项目 / 工艺档案 / 规则库很可能同形）；③ 补越权回归护栏：用 A 租户 token 访问 B 租户资源必须 404/403。
 - **验收**：全仓 service 层「按 id 取数」函数 100% 带租户过滤；新增越权护栏用例并入 CI。
+
+**本轮处置（已实施）**：
+
+- 口径：① 跨租户按 id 访问一律返回「**数据不存在**」（防枚举，与既有 `condition.py` / `mold_service.py` 口径一致）；② `company_id=None`（超管未接管）一律视为「**无可见数据**」，**不得**把 `None` 直接塞进 filter（Django 会翻译成 `IS NULL` 命中脏数据）⇒ 统一走 `utils/db.py::scope_by_tenant` 的恒空查询集；③ 落点为 **service 层显式传参**，不引入模型层全局自动过滤。
+- 修复范围：上列**全部**路径（6 个主数据详情读 + 建档取数 + 工艺参数读/改/删/克隆/列表/树 + 批量删除 + 超管底座口径）。
+- 护栏：新增 `backend/tests/guards/verify_tenant_isolation.py`（6 组用例：主数据详情跨租户 / 建档取数 / 创建条件取数 / 工艺参数读写 / 批量删 / 超管未接管可见性，**外加正向对照** —— 防写成「一律拒绝」的假绿）。
+- 回归：全量 `pytest` **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 脚本退出码全 0。
+- **行为变更（非纯漏洞修复，须知悉）**：超管未接管（`user.company_id is None`）时，**主数据与工艺档案看不到任何业务数据**（须先接管公司）。这与候选规则域 `mining_review._scope` 的「超管未接管看全部」**语义相反且并存** —— 后者是平台级挖掘产物的审核视角，本轮**未动**，两套语义的区别已在该函数注释中写明。
 
 #### P0-4 RBAC 权限体系后端未落地
 
@@ -280,7 +290,7 @@
 - **未做浏览器实测**：UI 可用性、响应式适配、可访问性、加载性能均未验证；
 - **未做压测**：并发下的初始化 / 优化 / 导出耗时未知；
 - **未做渗透测试**：P0-3 / P0-4 为代码走查结论，实际攻击面可能更宽；
-- **未跑测试套件**：本次评估未执行 `pytest`，护栏测试的**当前通过状态**未验证（文档中记录的历史通过数为 300+ 量级）；
+- **已补跑测试套件**：本轮（P0-3 加固）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；
 - **未评估算法数值正确性**：仅评估「是否可交付、可运维」，不评估「算得准不准」；
 - **未评估上游 `molding-expert`**：仅在「数据契约一致性」层面提及。
 
@@ -297,7 +307,8 @@
 | 权限计算（未被业务消费） | `backend/identity/models/user.py:91-121` |
 | 前端权限工具（仅 4 个模块使用） | `frontend/src/utils/permission.ts:8-26`、`frontend/src/views/mold/pages/MoldList.vue:31-141` |
 | 审计模型（零写入） | `backend/identity/models/operation.py:6-66` |
-| 租户越权路径 | `backend/masterdata/services/mold_service.py:27-38,153-187`、`backend/masterdata/views/molds.py:12-35` |
+| 租户越权路径（基线状态） | `backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（`_get_*_by_id` / `get_*_info`）、`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（详情 GET）、`backend/process/services/parameter_initialize.py`、`backend/process/services/condition.py:404-408`、`backend/process/services/parameter.py:94-103`、`backend/process/views/processes.py:351-409` |
+| 租户隔离落点与护栏 | `backend/utils/db.py`（`scope_by_tenant`）、`backend/tests/guards/verify_tenant_isolation.py` |
 | 业务接口仅登录校验 | `backend/process/views/processes.py`、`backend/process/views/rules.py`、`backend/process/views/mining.py` |
 | 算法分层红线 | `backend/process/services/optimize_chain/__init__.py` |
 | 规则挖掘闭环 | `backend/process/algorithms/mining/core.py`、`backend/process/services/mining.py`、`mining_landing.py`、`mining_review.py`、`backend/process/views/mining.py` |
