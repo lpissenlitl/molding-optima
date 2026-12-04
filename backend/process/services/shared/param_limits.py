@@ -18,8 +18,8 @@
 
 **全程业务命名空间**：本模块产出与消费的键**一律是业务键**（``inj_pres`` /
 ``met_end_pos``）—— 入参校验、第4层越限识别、给算法的限值表都如此
-⇒ **算法族（``IP`` / ``IL``）不出 service 层**；算法侧要的族表由算法层自己
-从业务键表翻译（``fuzzy.device_limits.to_family_limits``）。
+⇒ **算法组（``IP`` / ``IL``）不出 service 层**；算法侧要的组表由算法层自己
+从业务键表翻译（``fuzzy.device_limits.to_group_limits``）。
 
 **零算法层依赖**（不 import ``process.algorithms.*``）。
 """
@@ -133,8 +133,8 @@ def to_upper_limits(business_limits: Mapping[str, Limit]) -> Dict[str, float]:
     第4层判的是「单参数 vs 它自己的上限」⇒ 上限表的值是**标量**；
     而 :func:`build_limits` 产出的是**区间** ``(下限, 上界)`` ⇒ 这里取高位。
 
-    【注意】**键空间不变**（仍是业务键）：族前缀（``inj_pres``）与整段全名
-    （``met_end_pos``）都留在表里 ⇒ 第4层全程业务命名空间，算法族不出 service 层。
+    【注意】**键空间不变**（仍是业务键）：组前缀（``inj_pres``）与整段全名
+    （``met_end_pos``）都留在表里 ⇒ 第4层全程业务命名空间，算法组不出 service 层。
 
     【注意】**缺上界就不进表**（``None`` / 非数值）⇒ 不臆造限值。
 
@@ -345,8 +345,8 @@ class OverLimitItem:
     ----------
     param_name : str
         业务字段名（如 ``inj_pres_1`` / ``met_end_pos``）。
-    param_family : str
-        业务族前缀（如 ``inj_pres``）—— 上限是**按族**给的；整段参数为空串。
+    param_group : str
+        业务组前缀（如 ``inj_pres``）—— 上限是**按组**给的；整段参数为空串。
     current_value : float
         当前值。
     limit : float
@@ -362,7 +362,7 @@ class OverLimitItem:
     """
 
     param_name: str
-    param_family: str
+    param_group: str
     current_value: float
     limit: float
     limit_field: str
@@ -373,7 +373,7 @@ class OverLimitItem:
         """→ 可 JSON 序列化的留痕（进诊断容器 ⇒ **只进日志**，不进推荐结果）。"""
         return {
             'param': self.param_name,
-            'family': self.param_family,
+            'group': self.param_group,
             'current_value': self.current_value,
             'limit': self.limit,
             'limit_field': self.limit_field,
@@ -407,8 +407,8 @@ def _limit_field_for(business_name: str) -> str:
     return spec.high if spec is not None and spec.high else ''
 
 
-def _business_family(business_name: str) -> str:
-    """业务字段名 → 业务族前缀（整段参数无族 ⇒ 空串）。
+def _business_group(business_name: str) -> str:
+    """业务字段名 → 业务组前缀（整段参数无组 ⇒ 空串）。
 
     分段参数去掉末尾段号（``inj_pres_1`` → ``inj_pres``）；整段参数
     （``met_end_pos`` / ``vps_pos``）没有段号 ⇒ 空串。
@@ -424,15 +424,15 @@ def _lookup_upper_limit(business_name: str, limits: Mapping[str, float]) -> Opti
 
     **两级匹配**（与 :func:`_match_limit` 同一套规则）：
       ① **精确匹配** —— 整段参数（``met_end_pos`` / ``vps_pos``）在表里就是键本身；
-      ② **族前缀匹配** —— 分段参数（``inj_pres_1``）去掉末尾段号后命中族键
-         （``inj_pres``）；族键表就是 :data:`LIMIT_SOURCES` 的键（业务命名空间）
-         ⇒ **单一真相源**，不另设族表。
+      ② **组前缀匹配** —— 分段参数（``inj_pres_1``）去掉末尾段号后命中组键
+         （``inj_pres``）；组键表就是 :data:`LIMIT_SOURCES` 的键（业务命名空间）
+         ⇒ **单一真相源**，不另设组表。
     """
     if not business_name or not limits:
         return None
     if business_name in limits:
         return limits[business_name]
-    prefix = _business_family(business_name)
+    prefix = _business_group(business_name)
     if not prefix:
         return None
     return limits.get(prefix)
@@ -445,7 +445,7 @@ def detect_over_limits(
     """识别「当前值超过上限」的参数（**产出侧第4层在用**，只识别、不处理）。
 
     【注意】**本函数用业务字段名命名空间**（上限表 = 业务键 → 标量上限，
-    参数按业务命名）⇒ 第4层全程业务命名空间，**算法族不出 service 层**；
+    参数按业务命名）⇒ 第4层全程业务命名空间，**算法组不出 service 层**；
     入参校验（:func:`find_over_limits` / :func:`guard_parameter_limits`）同口径。
 
     【注意】**表里没有的参数一律不判**：参数没登记上限来源 ⇒ 无从判断；
@@ -453,7 +453,7 @@ def detect_over_limits(
 
     Args:
         process_parameter: 业务命名的工艺参数当前值（``{'inj_pres_1': 150.0}``）。
-        limits: 上限表（键 = 业务族前缀或整段业务参数名 → 上限值）。
+        limits: 上限表（键 = 业务组前缀或整段业务参数名 → 上限值）。
 
     Returns:
         越限记录列表（**按参数名排序** ⇒ 结果可复现）。
@@ -488,8 +488,8 @@ def detect_over_limits(
         exceeded_by = current - limit
         items.append(OverLimitItem(
             param_name=param_name,
-            # 整段参数（met_end_pos / vps_pos）没有族前缀 ⇒ 留空
-            param_family=_business_family(param_name),
+            # 整段参数（met_end_pos / vps_pos）没有组前缀 ⇒ 留空
+            param_group=_business_group(param_name),
             current_value=current,
             limit=limit,
             # 溯源：上限取自哪个设备字段（注射行程 / 注射压力 …）

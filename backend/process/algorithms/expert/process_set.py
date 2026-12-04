@@ -35,6 +35,18 @@ PROCESS_SET_FIELDS: Dict[str, Dict[str, Any]] = {
         'condition': '可选',
         'default': 2,  # 业务默认：保压 2 段（不是 sentinel，因为算法层没「自动推荐」逻辑）
     },
+    'with_holding': {
+        'source_model': 'ProcessSet',
+        'source': '前端用户输入（缺失时为 False ⇒ 初始化不产保压时间）',
+        'attr_name': 'with_holding',
+        'desc': (
+            '是否推导保压时间：False ⇒ 各段保压时间显式写 0（即保压未开启），'
+            '保压压力 / 速度照常产出'
+        ),
+        'type': bool,
+        'condition': '可选',
+        'default': False,  # 业务默认：默认不加保压（加保压是额外需求）
+    },
     'met_stg': {
         'source_model': 'ProcessSet',
         'source': '前端用户输入（未传时取行业标准默认值 1）',
@@ -107,6 +119,10 @@ PROCESS_SET_DEFAULTS: Dict[str, Any] = {
     'inj_stg': None,
     # 多级保压 / 计量：保留业务默认（没有自动推荐算法）
     'hold_stg': 2,  # 行业标准：保压 2 段
+    # 保压时间开关：默认不产保压时间（加保压是额外需求）
+    # 【注意】False 作为默认值是安全的 —— ``fill_defaults`` 的 falsy 覆盖只改 falsy 值，
+    #    用户显式传 ``True`` 不会被改回去
+    'with_holding': False,
     'met_stg': 1,  # 行业标准：单段计量
     # 其他业务参数：保留业务默认
     'brl_temp_stg': 5,  # 行业标准：5 档（= 喷嘴 1 档 + 料筒 4 段）
@@ -150,9 +166,3 @@ class ProcessSetDefaults:
             elif not process_set.get(key):
                 process_set[key] = value
 
-
-__all__ = [
-    "PROCESS_SET_FIELDS",
-    "PROCESS_SET_DEFAULTS",
-    "ProcessSetDefaults",
-]

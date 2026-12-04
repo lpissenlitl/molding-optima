@@ -26,6 +26,14 @@ from .helpers import (
     compute_cushion_length,
     parse_material_family,
     get_coeff,
+    get_thickness_bucket,
+)
+from .holding import (
+    MULTI_HOLD_COEF_MAP,
+    build_holding_time_input,
+    derive_holding_time,
+    get_runner_factor,
+    split_holding_time_steps,
 )
 from .param_types import ProcessParams, MoldTempParams, HotRunnerParams, ProductionParams
 
@@ -96,14 +104,6 @@ _MULTI_INJ_ABS_COLD = {
     6: [[1, 1, 1.05, 1.05, 1.03, 0.75], [0.7, 0.3, 1, 1.2, 1.1, 0.4], [0.7, 0.3, 1, 1.2, 1.1, 0.4]],
 }
 
-
-# 多级保压系数 - [压力系数, 速度系数, 时间系数]
-_MULTI_HOLD_COEF_MAP = {
-    2: [[1, 0.5], [1, 0.5], [0.5, 0.5]],
-    3: [[1, 0.7, 0.4], [1, 0.7, 0.4], [0.3, 0.4, 0.3]],
-    4: [[1, 0.75, 0.5, 0.25], [1, 0.75, 0.5, 0.25], [0.25, 0.25, 0.25, 0.25]],
-    5: [[1, 0.8, 0.6, 0.4, 0.2], [1, 0.8, 0.6, 0.4, 0.2], [0.2, 0.2, 0.2, 0.2, 0.2]],
-}
 
 # 多级计量系数 - [压力系数, 转速系数, 背压系数, 位置系数]
 _MULTI_METER_COEF_MAP = {
@@ -801,49 +801,6 @@ class AlgorithmEngine:
 
     # ========== 注射时间查表（材料大类 × 壁厚档，二维差异化）==========
 
-    def _get_thickness_bucket(self, max_thickness: float, c_inj: Dict[str, Any]) -> Tuple[str, str]:
-        """
-        按壁厚分档（3 级兜底）
-
-        优先级：
-        1. 第 1 级 - Polymer.thickness_bucket_override 字段（精确值）
-        2. 第 2 级 - 按 thickness_bucket_thresholds 计算（thin / medium / thick）
-        3. 第 3 级 - default_thickness_bucket（兜底）
-
-        物理依据：
-        - thin 桶（t ≤ 1.5mm）：薄壁冻结风险高，前缘冷却时间约束
-        - medium 桶（1.5 < t ≤ 3.0mm）：标准结构件，几何下限主导
-        - thick 桶（t > 3.0mm）：厚壁飞边下限约束，高剪切速率风险
-
-        Args:
-            max_thickness: 最大壁厚（mold.max_thickness）
-            c_inj: injection 分组合并系数
-
-        Returns:
-            (bucket, level) 元组，bucket ∈ {'thin', 'medium', 'thick'}
-            level ∈ {'precise', 'bucket', 'default'}
-        """
-        # ====== 第 1 级：精确值 ======
-        override = self.material.get('thickness_bucket_override')
-        if override is not None:
-            return override, 'precise'
-
-        # ====== 第 2 级：按 max_thickness 计算 ======
-        if max_thickness > 0:
-            thresholds = c_inj.get('thickness_bucket_thresholds', [1.5, 3.0])
-            thin_max = thresholds[0]
-            medium_max = thresholds[1] if len(thresholds) > 1 else float('inf')
-
-            if max_thickness <= thin_max:
-                return 'thin', 'bucket'
-            elif max_thickness <= medium_max:
-                return 'medium', 'bucket'
-            else:
-                return 'thick', 'bucket'
-
-        # ====== 第 3 级：默认值（兜底）======
-        return c_inj.get('default_thickness_bucket', 'medium'), 'default'
-
     def _get_inj_time_window(self, family: str, bucket: str, c_inj: Dict[str, Any]) -> Tuple[Tuple[float, float], str]:
         """
         获取工艺时间窗口（3 级兜底）
@@ -1020,60 +977,6 @@ class AlgorithmEngine:
         })
         return gate_factor_map.get(gate_type, 1.00)
     
-    def _get_runner_factor(
-        self,
-        runner_type: str,
-        runner_weight: float,
-        c_hold: Dict[str, Any],
-    ) -> Tuple[float, str]:
-        """
-        获取流道修正因子（4 级兜底）
-    
-        优先级：
-        1. 第 1 级 - mold.runner_pressure_factor（制品级精确值）
-        2. 第 2 级 - runner_factor[runner_type]（枚举查表）
-        3. 第 3 级 - runner_weight 推断（向后兼容老数据）
-        4. 第 4 级 - 1.00（默认不修正）
-    
-        物理依据：
-        - 热流道：流道始终熔融 → 无流道冷却收缩 → 保压可偏低
-        - 冷流道：流道随制品冷却 → 流道收缩需保压补缩 → 保压需偏高
-        - 热转冷：部分流道凝固（混合系统）→ 中位
-    
-        Args:
-            runner_type: 流道类型（热流道/冷流道/热转冷）
-            runner_weight: 流道重量 [g]（兜底推断）
-            c_hold: holding 分组合并系数
-    
-        Returns:
-            (runner_factor, level) 元组
-            level ∈ {'precise', 'runner_type', 'inferred_hot', 'inferred_cold', 'default'}
-        """
-        from utils.constants import RUNNER_TYPE_HOT, RUNNER_TYPE_COLD, RUNNER_TYPE_HOT_TO_COLD  # noqa
-    
-        # ====== 第 1 级：制品级精确值 ======
-        precise = self.mold.get('runner_pressure_factor')
-        if precise is not None:
-            return precise, 'precise'
-    
-        # ====== 第 2 级：枚举查表 ======
-        runner_factor_map = c_hold.get('runner_factor', {
-            RUNNER_TYPE_HOT: 0.95,
-            RUNNER_TYPE_HOT_TO_COLD: 1.00,
-            RUNNER_TYPE_COLD: 1.05,
-        })
-        if runner_type in runner_factor_map:
-            return runner_factor_map[runner_type], 'runner_type'
-    
-        # ====== 第 3 级：runner_weight 推断（向后兼容老数据）======
-        if runner_weight == 0:
-            return 0.95, 'inferred_hot'      # runner_weight=0 → 热流道
-        if runner_weight is not None and runner_weight > 0:
-            return 1.05, 'inferred_cold'     # runner_weight>0 → 冷流道
-    
-        # ====== 第 4 级：默认不修正 ======
-        return 1.00, 'default'
-
     # ========== 松退参数族辅助函数（#15-#18）==========
 
     def _get_suckback_runner_factor(
@@ -1701,86 +1604,7 @@ class AlgorithmEngine:
             'sN_bounds': (sN_lower, sN_upper),
         }
 
-    # ========== 保压时间查表（材料 × 壁厚 + 浇口 + 流道 + 模温 + 结晶拉长，五维差异化）==========
-
-    def _get_family_gate_freeze_time(
-        self,
-        family: str,
-        bucket: str,
-        c_hold: Dict[str, Any],
-    ) -> Tuple[float, str]:
-        """
-        获取材料 × 壁厚浇口凝固时间（4 级兜底）
-
-        优先级：
-        1. 第 1 级 - mold.hold_time_override[bucket]（制品级精确值）
-        2. 第 2 级 - family_gate_freeze_time[family][bucket]（大类 × 桶查表）
-        3. 第 3 级 - family_gate_freeze_time[family][medium]（同 family 中桶兜底）
-        4. 第 4 级 - default_freeze_time[bucket]（材料未知兜底）
-
-        物理依据：
-        - 基于 Fourier 热扩散 t ≈ h²/α_eff
-        - α_eff 来自材料手册 + 模具接触热阻综合
-        - h 取典型浇口厚度：thin 0.8mm / medium 1.5mm / thick 3.0mm
-
-        Args:
-            family: 材料大类（来自 _parse_family）
-            bucket: 壁厚档（'thin' / 'medium' / 'thick'）
-            c_hold: holding 分组合并系数
-
-        Returns:
-            (freeze_time, level) 元组
-            level ∈ {'precise', 'family_bucket', 'family_default_bucket', 'default'}
-        """
-        # ====== 第 1 级：制品级精确值 ======
-        override_map = self.mold.get('hold_time_override') or {}
-        if isinstance(override_map, dict):
-            precise = override_map.get(bucket)
-            if precise is not None:
-                return precise, 'precise'
-
-        # ====== 第 2 级：按 family × bucket 查表 ======
-        family_map = c_hold.get('family_gate_freeze_time', {})
-        if family and family in family_map:
-            fam_bucket = family_map[family].get(bucket)
-            if fam_bucket is not None:
-                return fam_bucket, 'family_bucket'
-            # ====== 第 3 级：同 family 中桶兜底 ======
-            fam_medium = family_map[family].get('medium')
-            if fam_medium is not None:
-                return fam_medium, 'family_default_bucket'
-
-        # ====== 第 4 级：未知材料兜底 ======
-        default_map = c_hold.get(
-            'default_freeze_time', {'thin': 5.3, 'medium': 18.8, 'thick': 75.0}
-        )
-        return default_map.get(bucket, 18.8), 'default'
-
-    def _get_gate_factor_for_hold(self, gate_type: str, c_hold: Dict[str, Any]) -> float:
-        """
-        获取保压时间场景的浇口修正因子（4 档 + 默认）
-
-        与 #6 保压压力的 gate_factor **取值方向相反**：
-        - 保压压力：直浇口 ×0.95（流阻小、压力可偏低）
-        - 保压时间：直浇口 ×1.20（大浇口凝固慢、时间需偏长）
-
-        物理依据：
-        - 大浇口冷却时间长 → 凝固时窗大 → 保压时间长
-        - 小浇口冷却时间短 → 凝固时窗小 → 保压时间短
-
-        Args:
-            gate_type: 浇口类型字符串
-
-        Returns:
-            gate_factor_hold ∈ {1.20, 1.05, 0.85, 0.70, 1.00}
-        """
-        gate_factor_map = c_hold.get('gate_factor_hold_time', {
-            '直浇口': 1.20,
-            '护耳式浇口': 1.05,
-            '侧浇口': 0.85,
-            '点浇口': 0.70,
-        })
-        return gate_factor_map.get(gate_type, 1.00)
+    # ========== 保压速度查表（浇口尺寸修正）==========
 
     def _get_gate_factor_for_hold_velo(self, bucket: str, c_hold: Dict[str, Any]) -> float:
         """
@@ -1809,79 +1633,6 @@ class AlgorithmEngine:
             'thick': 1.10,
         })
         return gate_factor_map.get(bucket, 1.00)
-
-    def _get_mold_temp_factor(self, mold_temp: float, c_hold: Dict[str, Any]) -> Tuple[float, str]:
-        """
-        获取模温修正因子（4 桶 + 默认）
-
-        物理依据：高模温拉长浇口凝固时窗（每 +20℃ 拉长 10~15%）
-
-        Args:
-            mold_temp: 模具温度（℃）
-
-        Returns:
-            (mold_temp_factor, level) 元组
-            level ∈ {'low', 'medium', 'high', 'ultra_high', 'default'}
-        """
-        temp_factor_map = c_hold.get('mold_temp_factor_hold_time', {
-            'low': 0.95, 'medium': 1.00, 'high': 1.10, 'ultra_high': 1.20,
-        })
-        if mold_temp <= 0:
-            return temp_factor_map.get('medium', 1.00), 'default'
-        if mold_temp <= 40:
-            return temp_factor_map.get('low', 0.95), 'low'
-        if mold_temp <= 80:
-            return temp_factor_map.get('medium', 1.00), 'medium'
-        if mold_temp <= 120:
-            return temp_factor_map.get('high', 1.10), 'high'
-        return temp_factor_map.get('ultra_high', 1.20), 'ultra_high'
-
-    def _get_crystallinity_kick(self, family: str, c_hold: Dict[str, Any]) -> float:
-        """
-        获取结晶动力学拉长因子（仅半结晶 family 显著）
-
-        物理依据：半结晶在 Tg~Tm 中段结晶速率最高，拉长保压可促结晶
-        - PET 1.80 长结晶窗口（酒瓶瓶盖长保压典型）
-        - PA 1.40 含水扩散
-        - POM 1.30 高结晶速率
-        - PP/PE 1.10/1.05 结晶快
-        - PC/PS/ABS/AS/PMMA 1.00 非结晶
-
-        Args:
-            family: 材料大类（来自 _parse_family）
-
-        Returns:
-            crystallinity_kick ∈ [1.00, 1.80]
-        """
-        kick_map = c_hold.get('crystallinity_kick', {
-            'PET': 1.80, 'PBT': 1.50, 'PA': 1.40, 'POM': 1.30,
-            'PP': 1.10, 'PE': 1.05,
-            'PC': 1.00, 'PS': 1.00, 'ABS': 1.00, 'AS': 1.00, 'PMMA': 1.00,
-        })
-        return kick_map.get(family, 1.00)
-
-    def _get_family_hold_time_max(self, family: str, c_hold: Dict[str, Any]) -> float:
-        """
-        获取 family 自适应保压时间上限（**关键**：移除 10s 硬上限）
-
-        物理依据：
-        - 标准材料（PP/PE/PS/ABS/...）：30~60s（工艺上限）
-        - 半结晶材料（PBT/PA）：120s（中长保压）
-        - **PET：600s**（酒瓶瓶盖长保压典型 100~300s，支持上限合理设置 600s）
-        - 未识别 family：300s（默认兑底，保守上限）
-
-        Args:
-            family: 材料大类（来自 _parse_family）
-
-        Returns:
-            family_hold_time_max [s]
-        """
-        max_map = c_hold.get('family_hold_time_max', {
-            'PP': 30.0, 'PE': 30.0, 'PS': 60.0, 'ABS': 60.0, 'AS': 60.0, 'PMMA': 60.0,
-            'PC': 60.0, 'POM': 60.0, 'PBT': 120.0, 'PA': 120.0,
-            'PET': 600.0,
-        })
-        return max_map.get(family, c_hold.get('default_hold_time_max', 300.0))
 
     # ========== 冷却参数辅助（算法 #10）==========
 
@@ -2099,7 +1850,9 @@ class AlgorithmEngine:
         # 推导链：体积守恒 → 几何下限 (inj_len / inj_velo) → 材料×壁厚钳制窗口 (min_t, max_t)
         # 数据源：3 级兜底（精确值 / 大类×壁厚查表 / 默认值）
         max_thickness = prod.get('max_thickness') or 0
-        bucket, bucket_level = self._get_thickness_bucket(max_thickness, c_inj)
+        bucket, bucket_level = get_thickness_bucket(
+            max_thickness, c_inj, self.material.get('thickness_bucket_override'),
+        )
         (min_t, max_t), window_level = self._get_inj_time_window(family, bucket, c_inj)
 
         # 步骤 1：基于界面最大值 + family 填充效率推导等效速度（自包含，不依赖 #4 inj_velo）
@@ -2210,12 +1963,16 @@ class AlgorithmEngine:
         runner_weight = prod.get('runner_weight') or 0
 
         family_hold_ratio, hold_level = self._get_family_hold_ratio(family, c_hold)
-        bucket, bucket_level = self._get_thickness_bucket(max_thickness, c_inj)
+        bucket, bucket_level = get_thickness_bucket(
+            max_thickness, c_inj, self.material.get('thickness_bucket_override'),
+        )
         thickness_factor = c_hold.get(
             'thickness_factor', {'thin': 0.95, 'medium': 1.00, 'thick': 1.10}
         ).get(bucket, 1.00)
         gate_factor = self._get_gate_factor(gate_type, c_hold)
-        runner_factor, runner_level = self._get_runner_factor(runner_type, runner_weight, c_hold)
+        runner_factor, runner_level = get_runner_factor(
+            runner_type, runner_weight, c_hold, self.mold.get('runner_pressure_factor'),
+        )
 
         hold_pres_raw = inj_pres_1st * family_hold_ratio * thickness_factor * gate_factor * runner_factor
         hold_pres = min(
@@ -2256,28 +2013,18 @@ class AlgorithmEngine:
         # 【重构】保压时间 = 浇口凝固时间 × 5 维修正因子（Fourier 热扩散 + 五维差异化）
         # 推导链：Fourier 热扩散 t ≈ h² / α_eff → family × thickness 基准 × 浇口修正 × 流道修正 × 模温修正 × 结晶拉长 → family 自适应上限钳制
         # 数据源：4 级兜底（精确值 / family×bucket / family 中桶兜底 / 默认）+ family 自适应上限（**移除 10s 硬上限**）
-        freeze_t, freeze_level = self._get_family_gate_freeze_time(family, bucket, c_hold)
-        gate_factor_hold = self._get_gate_factor_for_hold(gate_type, c_hold)
-        runner_factor_hold, runner_level = self._get_runner_factor(runner_type, runner_weight, c_hold)
-        mold_temp_factor, mold_temp_level = self._get_mold_temp_factor(mold_temp, c_hold)
-        cryst_kick = self._get_crystallinity_kick(family, c_hold)
-
-        hold_time_raw = (
-            freeze_t * gate_factor_hold * runner_factor_hold * mold_temp_factor * cryst_kick
-        )
-        hold_time_min_t = c_hold.get('hold_time_min', 2.0)
-        hold_time_max_t = self._get_family_hold_time_max(family, c_hold)
-        hold_time = max(hold_time_min_t, min(hold_time_raw, hold_time_max_t))
-
-        logger.debug(
-            f"保压时间: family={family or 'unknown'}, bucket={bucket}, "
-            f"t_gf={freeze_t:.2f}s (level={freeze_level}), "
-            f"gate_factor={gate_factor_hold:.3f}, "
-            f"runner_factor={runner_factor_hold:.3f} (level={runner_level}), "
-            f"mold_temp_factor={mold_temp_factor:.3f} (level={mold_temp_level}), "
-            f"cryst_kick={cryst_kick:.3f}, "
-            f"hold_time_raw={hold_time_raw:.2f}s → clamp to [{hold_time_min_t}, {hold_time_max_t}]s = {hold_time:.2f}s"
-        )
+        # **算式在 algorithms/expert/holding.py** ⇒ 初始化与优化共用同一份推理
+        #
+        # 【保压时间开关】``process_set.with_holding`` 为真才推导保压时间；
+        # 默认（不传）⇒ **不产保压时间** ⇒ 各段 ``hold_t_*`` 显式写 0（= 保压未开启）。
+        # 保压**压力 / 速度照常推导** —— 保压没开不代表将来不开，压力/速度先备着。
+        if self.process_set.get('with_holding'):
+            hold_time = derive_holding_time(
+                build_holding_time_input(self.mold, self.material),
+                self._coeffs,
+            )
+        else:
+            hold_time = 0.0
 
         proc.hold_stg = 1
         proc.hold_pres_steps = [hold_pres]
@@ -2583,50 +2330,6 @@ class AlgorithmEngine:
         if valve_num:
             params.hot_runner.valve_time_steps = list(range(1, int(valve_num) + 1))
 
-    # ========== 保压时间（按浇口类型分支） ==========
-
-    def _calc_hold_time(self, prod: Dict[str, Any]) -> float:
-        """计算保压时间（按浇口类型）。
-
-        公式策略与系数来自 GATE_* 规则：
-        - GATE_DIRECT: linear  -> 0.5 + 0.1 * avg_thickness
-        - GATE_SIDE:   gate_area -> 2 * gate_area
-        - GATE_OTHER:  quadratic -> 0.3 + 0.6 * avg_thickness^2
-
-        由于侧浇口需要计算 gate_area 几何（圆/矩形），
-        分支策略仍在 Python 中实现，公式系数从规则读取。
-        """
-        gate_type = prod.get('gate_type', '直浇口')
-        # 必填字段，audit 兑底
-        avg_thickness = prod['ave_thickness']
-
-        c_hold = self._coeffs.get('holding', {})
-        time_min = c_hold.get('hold_time_min', 2.0)
-        time_max = c_hold.get('hold_time_max', 10.0)
-
-        if gate_type in ("直浇口", "护耳式浇口", "点浇口"):
-            a = c_hold.get('hold_time_linear_a', 0.5)
-            b = c_hold.get('hold_time_linear_b', 0.1)
-            hold_time = a + b * avg_thickness
-        elif gate_type == "侧浇口":
-            gate_radius = prod.get('gate_radius')
-            gate_length = prod.get('gate_length')
-            gate_width = prod.get('gate_width')
-            if gate_radius:
-                gate_area = HSO_PI * (gate_radius ** 2)
-            elif gate_length and gate_width:
-                gate_area = gate_length * gate_width
-            else:
-                return time_min
-            area_coef = c_hold.get('hold_time_area_coef', 2.0)
-            hold_time = area_coef * gate_area
-        else:
-            a = c_hold.get('hold_time_quadratic_a', 0.3)
-            b = c_hold.get('hold_time_quadratic_b', 0.6)
-            hold_time = a + b * (avg_thickness ** 2)
-
-        return max(time_min, min(hold_time, time_max))
-
     # ========== 多级参数 ==========
 
     def _apply_multi_stage(self, params: ProductionParams):
@@ -2808,14 +2511,15 @@ class AlgorithmEngine:
         hold_velo = proc.hold_spd_steps[0] if proc.hold_spd_steps else 0
         hold_time = proc.hold_time_steps[0] if proc.hold_time_steps else 0
 
-        if hold_stg not in _MULTI_HOLD_COEF_MAP:
-            hold_stg = max(k for k in _MULTI_HOLD_COEF_MAP.keys() if k <= hold_stg)
+        if hold_stg not in MULTI_HOLD_COEF_MAP:
+            hold_stg = max(k for k in MULTI_HOLD_COEF_MAP.keys() if k <= hold_stg)
 
-        coefs = _MULTI_HOLD_COEF_MAP[hold_stg]
+        coefs = MULTI_HOLD_COEF_MAP[hold_stg]
 
         proc.hold_pres_steps = [coefs[0][i] * hold_pres for i in range(hold_stg)]
         proc.hold_spd_steps = [coefs[1][i] * hold_velo for i in range(hold_stg)]
-        proc.hold_time_steps = [coefs[2][i] * hold_time for i in range(hold_stg)]
+        # 保压时间的段位切分走 holding.py 的同一份实现（初始化与优化同源）
+        proc.hold_time_steps = split_holding_time_steps(hold_time, hold_stg)
 
     def _apply_multi_metering(self, proc: ProcessParams, met_stg: int, total_len: float):
         """应用多级计量参数。"""

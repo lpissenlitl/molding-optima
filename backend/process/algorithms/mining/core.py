@@ -464,14 +464,3 @@ def mine_association_rules(
     rules.sort(key=lambda r: (-r.confidence, -r.support))
     return rules
 
-
-__all__ = [
-    'MinedRule',
-    'mine_association_rules',
-    'encode_sample',
-    'decode_item',
-    'rule_fingerprint',
-    'ITEM_DEFECT_PREFIX',
-    'ITEM_CHANGE_PREFIX',
-    'ITEM_LABEL_PREFIX',
-]

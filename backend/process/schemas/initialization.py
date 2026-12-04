@@ -117,8 +117,8 @@ class ProcessSetSchema(BaseSchema):
     """
 
     # 段数设置
-    inj_stg: Optional[int] = Field(1, ge=1, le=6, description="注射段数（1-6）")
-    hold_stg: Optional[int] = Field(1, ge=1, le=5, description="保压段数（1-5）")
+    inj_stg: Optional[int] = Field(None, ge=1, le=6, description="注射段数（1-6），缺省由算法按 total_len 自动推荐")
+    hold_stg: Optional[int] = Field(2, ge=1, le=5, description="保压段数（1-5），默认 2 段（行业标准，与算法层 PROCESS_SET_DEFAULTS 一致）")
     met_stg: Optional[int] = Field(1, ge=1, le=4, description="计量段数（1-4）")
     brl_temp_stg: Optional[int] = Field(
         5, ge=1, le=10, description="料筒温度档数（1-10，第 1 档为喷嘴）",
@@ -128,6 +128,21 @@ class ProcessSetSchema(BaseSchema):
     vps_mode: Optional[int] = Field(None, ge=0, le=2, description="VP切换模式：0=位置 / 1=时间 / 2=其他")
     pre_met_decomp_mode: Optional[int] = Field(None, ge=0, le=2, description="熔胶前松退模式")
     pst_met_decomp_mode: Optional[int] = Field(None, ge=0, le=2, description="熔胶后松退模式")
+
+    # 保压开关（可选键，缺省 = 不带保压）
+    # 【注意】**必须在本 schema 登记** —— ``BaseSchema`` 的 ``extra="ignore"``
+    #   ⇒ 不在这里声明的键会被**静默丢弃**（前端/第三方传了也进不来）。
+    # 【注意】默认值取 False（不是 None）—— ``validate_parameters`` 用
+    #   ``model_dump(exclude_none=True)`` 清洗请求体 ⇒ 默认 None 会被剔除，
+    #   审计快照里就查不到「本次是否开保压」；默认 False 则快照恒有记录。
+    #   传 None 会被剔除 ⇒ 算法层 ``fill_defaults`` 兜底成 False ⇒ 语义一致。
+    with_holding: Optional[bool] = Field(
+        False,
+        description=(
+            "是否推导保压时间：True ⇒ 照常推导；缺省 / False ⇒ 各段保压时间显式写 0"
+            "（保压未开启），保压压力 / 速度照常产出"
+        ),
+    )
 
 
 class ProcessInitializeFromMasterdataSchema(BaseSchema):

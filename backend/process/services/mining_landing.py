@@ -571,18 +571,3 @@ def land_mining_rule(
             **content,
         ))
     return created, plan
-
-
-__all__ = [
-    'LandingPlan',
-    'MINING_LIBRARY_CODE',
-    'MINING_LIBRARY_NAME',
-    'POSITIVE_CONSEQUENTS',
-    'PUBLIC_MINING_LIBRARY_CODE',
-    'PUBLIC_MINING_LIBRARY_NAME',
-    'build_landing_plan',
-    'ensure_mining_library',
-    'ensure_public_mining_library',
-    'land_mining_rule',
-    'resolve_level_word',
-]

@@ -20,43 +20,50 @@
 
 ---
 
-## 一、pytest 用例（`test_*.py`，26 个文件 / 260 个用例）
+## 一、pytest 用例（`test_*.py`）
 
-| 文件 | 用例 | 钉的是什么 |
-|---|---|---|
-| `test_check_params_layer.py` | 9 | 第4层（校验参数合理性）三类检查：差值越限 / 工艺窗口 / 锚点失配 |
-| `test_check_params_over_limit_violations.py` | 9 | 超机台可设定上限的识别（**所有参数一视同仁**：位置类与压力 / 速度类同判） |
-| `test_check_params_range_limits.py` | 12 | 区间限值口径 |
-| `test_decide_adjustment_layer.py` | 26 | L2 策略层（场景 / 名额）方向裁决 |
-| `test_empirical_current_value.py` | 9 | 经验推理 `current_value` 的「参数不存在 ≠ 当前值 0」语义 |
-| `test_fuzzy_algo_offline.py` | 16 | 模糊推理 L1 离线自检（数学口径手算的精确断言）+ 零依赖不变量（子进程验证） |
-| `test_fuzzy_engine_limits.py` | 8 | 设备上限 → 族表翻译 → 查表 → 越限封顶与方向重算 |
-| `test_fuzzy_field_report.py` | 5 | 字段级留痕 |
-| `test_fuzzy_nested_context.py` | 3 | `engine.recommend` → `RuleQueryContext` 的上下文取值 |
-| `test_fuzzy_declared_domain.py` | 4 | 判级论域 = [0, 机台可设定上限]（**所有参数一视同仁**） |
-| `test_fuzzy_recommendations.py` | 6 | 推荐生成 |
-| `test_fuzzy_temperature_domain.py` | 10 | 温度论域 |
-| `test_initialize_flat.py` | 9 | initialize 响应的 flat 契约（落库与响应同源、温度段位不错位） |
-| `test_initialize_over_limit_guard.py` | 10 | 初始化链路的越限守卫 |
-| `test_consistent_params_layer.py` | 17 | 应用调整方案层 |
-| `test_meter_pres_power_branch.py` | 4 | 熔胶压力的动力源分支（液压 / 电动） |
-| `test_optimize_smoke.py` | 29 | 调优调用链冒烟：schema 校验 / service 入口 / URL 路由 / 算法层契约 |
-| `test_param_precision.py` | 13 | 工艺参数精度（统一 2 位小数，不分档、不取整） |
-| `test_provided_smoke.py` | 7 | `optimize_from_provided` 成功路径的载荷结构 + 缺行程必拒 |
-| `test_qualified_flow.py` | 9 | 合格态（qualified）语义：丢弃缺陷、允许空缺陷 |
-| `test_qualified_optimize_path.py` | 4 | 合格态走 optimize 接口：**不短路**（§5.2 契约）+ 引擎零产出仍产出变更；对照非合格态仍被拒 |
-| `test_qualified_strategy.py` | 7 | 合格态调机**策略层**：场景命中 / 自带候选 / `step_down` 口径 / **合格只认 feedback** |
-| `test_spec_contract_alignment.py` | 7 | spec 与字段契约对齐 |
-| `test_spec_extract.py` | 16 | spec 抽取 |
-| `test_tuning_result_map.py` | 5 | `tuning_result` → 落库 `result` 的映射链路 |
-| `test_tuning_rounds_echo.py` | 6 | 轮次回显：第 N 轮 = 参数(N) + 反馈(N)，不串轮 |
+| 文件 | 钉的是什么 |
+|---|---|
+| `test_check_params_layer.py` | 第4层（校验参数合理性）三类检查：差值越限 / 工艺窗口 / 锚点失配 |
+| `test_check_params_over_limit_violations.py` | 超机台可设定上限的识别（**所有参数一视同仁**：位置类与压力 / 速度类同判） |
+| `test_check_params_range_limits.py` | 区间限值口径 |
+| `test_decide_adjustment_layer.py` | L2 策略层（场景 / 名额）方向裁决（含「补保压」场景：命中 / 跳过 / 候选不被 veto） |
+| `test_empirical_current_value.py` | 经验推理 `current_value` 的「参数不存在 ≠ 当前值 0」语义 |
+| `test_fuzzy_algo_offline.py` | 模糊推理 L1 离线自检（数学口径手算的精确断言）+ 零依赖不变量（子进程验证） |
+| `test_fuzzy_engine_limits.py` | 设备上限 → 组表翻译 → 查表 → 越限封顶与方向重算 |
+| `test_fuzzy_field_report.py` | 字段级留痕 |
+| `test_fuzzy_nested_context.py` | `engine.recommend` → `RuleQueryContext` 的上下文取值 |
+| `test_fuzzy_declared_domain.py` | 判级论域 = [0, 机台可设定上限]（**所有参数一视同仁**） |
+| `test_fuzzy_recommendations.py` | 推荐生成 |
+| `test_fuzzy_temperature_domain.py` | 温度论域 |
+| `test_holding_plan.py` | 保压时间计划：**优化链路的各段保压时间 == 初始化开着保压的各段**（逐位相同）+ 原料缺失 ⇒ 不臆造 |
+| `test_holding_switch_api.py` | `process_set.with_holding` 的 API 边界三态（传 true / 传 false / 不传） |
+| `test_initialize_flat.py` | initialize 响应的 flat 契约（落库与响应同源、温度段位不错位） |
+| `test_initialize_over_limit_guard.py` | 初始化链路的越限守卫 |
+| `test_consistent_params_layer.py` | 应用调整方案层（含 `holding_enable` 口径：各段落地 / 无计划不动） |
+| `test_meter_pres_power_branch.py` | 熔胶压力的动力源分支（液压 / 电动） |
+| `test_optimize_smoke.py` | 调优调用链冒烟：schema 校验 / service 入口 / URL 路由 / 算法层契约 |
+| `test_param_precision.py` | 工艺参数精度（统一 2 位小数，不分档、不取整） |
+| `test_position_contract.py` | 缺陷位置契约（位置组定义 + 缺陷映射与阶段表同码集 + 段位上界取自参数表 + 前后端两侧定义一致） |
+| `test_portable_db_source.py` | 可移植规则的**数据库来源**（规则串还原与产物逐字段对拍 + 导出侧跳过可移植库） |
+| `test_portable_rules.py` | 可移植规则本体的护栏（零 ORM + 逐字重建源规则 + 铺开服从本轮段配置） |
+| `test_portable_wiring.py` | 可移植规则**接线**（装配层零 ORM 展开 + 段号翻译在算法层 + 展开产物与库规则同构） |
+| `test_provided_smoke.py` | `optimize_from_provided` 成功路径的载荷结构 + 缺行程必拒 |
+| `test_qualified_flow.py` | 合格态（qualified）语义：丢弃缺陷、允许空缺陷 |
+| `test_qualified_optimize_path.py` | 合格态走 optimize 接口：**不短路**（§5.2 契约）+ 引擎零产出仍产出变更；对照非合格态仍被拒 |
+| `test_qualified_strategy.py` | 合格态调机**策略层**：场景命中 / 自带候选 / `step_down` 口径 / **合格只认 feedback** |
+| `test_spec_contract_alignment.py` | spec 与字段契约对齐 |
+| `test_spec_extract.py` | spec 抽取 |
+| `test_tuning_result_map.py` | `tuning_result` → 落库 `result` 的映射链路 |
+| `test_tuning_rounds_echo.py` | 轮次回显：第 N 轮 = 参数(N) + 反馈(N)，不串轮 |
 
-**全部离线**：不连 DB、不依赖规则库数据。需要规则库的那一处（`_resolve_visible_libraries`）
-在用例里桩掉。
+**全部离线**：不连 DB、不依赖规则库数据。需要外部的两处：
+规则库可见性（`_resolve_visible_libraries`）与**场景清单**（`sorted_scenario_strategies`）
+在用例里桩掉 —— 后者桩成「一条无约束的替身策略」⇒ 裁决照跑但不受场景约束。
 
 ---
 
-## 二、独立护栏脚本（`_verify_*.py`，4 个）
+## 二、独立护栏脚本（`_verify_*.py`）
 
 pytest **不**收集，需手动跑（退出码即结果）。
 
@@ -74,7 +81,7 @@ cd backend
 
 ---
 
-## 三、快照对拍工具（`fuzzy_kernel/`，3 个）
+## 三、快照对拍工具（`fuzzy_kernel/`）
 
 改算法前后证明「输出没变」用。
 
@@ -95,7 +102,7 @@ cd backend
 set PYTHONPATH=.
 set DJANGO_SETTINGS_MODULE=_moldx.settings
 
-# 全部 pytest 用例（247 个）
+# 全部 pytest 用例
 ..\.venv\Scripts\python.exe -m pytest tests -q
 
 # 单个文件

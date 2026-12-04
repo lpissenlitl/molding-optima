@@ -26,7 +26,7 @@ net 不拆规则串，也不做分类（检查/弹窗类归提示层，不进数
 分层口径（见 engine.py）：
     数值层 (numeric)  = 结论能算出数值    → NumTskRuleNet
     提示层 (advisory) = 结论是文本/模糊等级 → FuzzyRuleNet
-  【注意】当前规则库中**模糊等级结论 0 条** ⇒ FuzzyRuleNet
+  当前规则库中**模糊等级结论 0 条** ⇒ FuzzyRuleNet
      代码路径已实现但**实际空跑**；adjust/popup 类由第 4 层 filter
      抽成文本建议（`advice_items`），不进任何推理网络；
      其余数值结论走 NumTskRuleNet。
@@ -95,8 +95,6 @@ class FuzzyRuleNet:
     """Mamdani 推理网络（提示层）。
 
     处理'条件模糊 + 结论模糊级别'规则，结果经 centroid 反模糊化得到精确值。
-
-    【注意】当前规则库中模糊等级结论 0 条 ⇒ 本引擎实际空跑（口径见模块 docstring）。
     """
 
     def __init__(self, rules: List[FuzzyRule], keywords: List[KeywordProfile]):
@@ -125,7 +123,7 @@ class FuzzyRuleNet:
                             keywords: List[KeywordProfile]):
         """装配规则对象与论域元数据，构建 pre_dict / sol_dict。
 
-        【注意】本方法**不拆规则串、不做分类** —— 规则对象由第 4 层 filter 产出，
+        本方法**不拆规则串、不做分类** —— 规则对象由第 4 层 filter 产出，
         net 只负责把已定形的结构装进矩阵。
         """
         self.rule_dict = {}
@@ -208,7 +206,7 @@ class FuzzyRuleNet:
                     # 数值结论（add_2）属于工厂级 TSK 层
                     continue
                 if name in self.sol_dict:
-                    # 【注意】结论侧用【输出变量自己的档位数】sol_dict[name]['lvl']
+                    # 结论侧用【输出变量自己的档位数】sol_dict[name]['lvl']
                     bucket = _resolve_bucket_safe(
                         self.sol_dict[name]['lvl'], level, 'FuzzyRuleNet.sol')
                     if bucket is None:
@@ -228,7 +226,7 @@ class FuzzyRuleNet:
         -------
         list of (param_name, value, (activation, rule))
         """
-        # 【注意】先复制再补默认值 —— **不就地修改入参**。
+        # 先复制再补默认值 —— **不就地修改入参**。
         #   提示层传进来的是编排层的 process_parameter **原对象**，
         #   就地写 x['MT'] = 0 会把引擎的原始参数污染掉
         #   （数值层传的是副本，两层口径必须一致）。
@@ -289,7 +287,7 @@ class FuzzyRuleNet:
                     rule_selected_list[int(np.argmax(selected_values))] = True
 
             # 主导规则：**只从「命中了该输出变量」的规则里选**。
-            #   【注意】若直接对全量激活度取 argmax，在**一条规则都没命中该输出变量**时
+            #   若直接对全量激活度取 argmax，在**一条规则都没命中该输出变量**时
             #     会返回 0 ⇒ 去取 `rule_dict[0]`（那条规则可能根本没有这个参数
             #     ⇒ KeyError；即使不崩，也会把**无关规则**当成主导规则）。
             #   语义等价性：选中者的激活度 ≥ 0 > -1 ⇒ argmax 必然落在选中集合内
@@ -399,7 +397,7 @@ class NumTskRuleNet:
                             keywords: List[KeywordProfile]):
         """装配数值层规则对象与论域元数据。
 
-        【注意】本方法**不过滤、不拆规则串** —— 那是第 4 层 filter 的职责：
+        本方法**不过滤、不拆规则串** —— 那是第 4 层 filter 的职责：
         检查/弹窗类结论（`X_adjust_提示语` / `X_popup_xxx`）由 filter 判为
         提示类，根本不会进数值层。
 
@@ -487,10 +485,10 @@ class NumTskRuleNet:
         self.solution_matrix = np.zeros(shape=(rows, s_cols))
         # M-1 门控规格：
         #   每条规则**实际连上**的每个前件，记下 (参数名, 桶索引, 列下标)。
-        #   【注意】为什么不能只靠 `connected_matrix`：矩阵只记「哪些列非零」，
+        #   不能只靠 `connected_matrix`：矩阵只记「哪些列非零」，
         #      **丢掉了「这些列属于哪个参数、是该参数的第几桶」**
         #      ⇒ 光有矩阵算不出 `μ_alt`（该参数其余桶的最大 μ）⇒ 必须另存。
-        #   【注意】「不可判级前件」（`worse` / 无元数据）**不连桶** ⇒ 不入规格
+        #   「不可判级前件」（`worse` / 无元数据）**不连桶** ⇒ 不入规格
         #      ⇒ 不参与三态判定、也不降权（明文）。
         self.gate_specs = [[] for _ in range(rows)]
 
@@ -499,10 +497,10 @@ class NumTskRuleNet:
             #   语义：档位词是**绝对词义**（low 就是「偏低」这一档），它落在向量的
             #   哪一格由**字段自己的档数**决定；词不在该字段词表内 ⇒ 这个条件
             #   **无法判定** ⇒ 该条件匹配度为 0 ⇒ 整条规则匹配度为 0。
-            #   【注意】绝不能「只跳过这一个前件」：那等于把条件从门控里删掉，
+            #   绝不能「只跳过这一个前件」：那等于把条件从门控里删掉，
             #      门控乘数变少 ⇒ 匹配度不降反升（实测：删掉填不进去的
             #      very_low 后，激活度从 0 变成 1.0）。
-            #   【注意】与下面两种「不作为门控」严格区分，它们是「该条件不参与」，
+            #   与下面两种「不作为门控」严格区分，它们是「该条件不参与」，
             #      不是「条件无法判定」：
             #      - 'worse' 等人工判断词：本来就没有隶属度可言
             #      - pre_dict 里没有该维度：建不了论域（缺陷反馈未给程度等）
@@ -575,7 +573,7 @@ class NumTskRuleNet:
                             f"index {row_idx} is out of bounds for axis 0 with size {len(self.solution_matrix)}"
                         )
 
-            # 【注意】这里**不收集 `r_extra`**（弹窗/检查类结论）：
+            # 这里**不收集 `r_extra`**（弹窗/检查类结论）：
             #   第 4 层 filter 已把它们抽成 `advice_items` 并整条跳过，
             #   根本不会进推理网络 ⇒ `r_extra` 恒空 ⇒ 收集它是死路径。
 
@@ -597,10 +595,8 @@ class NumTskRuleNet:
                      - ``raw_activation``：**原始激活度** $a_i$（前件隶属度之积），
                        不含 priority / specificity 乘数 ⇒ 供置信度使用。
             extra_dict: **恒空**（保留仅为返回值签名兼容）
-                【注意】弹窗/检查类结论由第 4 层 filter 抽成 ``advice_items``，
-                不进推理网络 ⇒ net 层拿不到 ``r_extra``。
 
-        【注意】优先级**只有一个来源**：每条规则自己的档案 `rule.profile.priority`
+        优先级**只有一个来源**：每条规则自己的档案 `rule.profile.priority`
         （构造时已固化进 `self.priority_array`）。
         这里刻意不开放「外部注入优先级数组」的口子 —— 否则同一批规则存在
         两套优先级，net 内部算出来的权重与规则档案会对不上。
@@ -651,14 +647,14 @@ class NumTskRuleNet:
         #   β_p = clamp(competition / ε, β_min, 1)   （连续衰减，无阶跃）
         #   β_r = min(β_p1, …, β_pk)                （最弱前件说了算，方案 (a)）
         #
-        # 【注意】为什么 τ 判「整条规则出局」而不是只压低该前件的权重：
+        # τ 判「整条规则出局」（而不是只压低该前件的权重）：
         #   前件是 AND 关系 ⇒ 任一前提不成立 ⇒ 整条规则的前提不成立。
         #   副产品（重要）：这保证了「τ 的剔除集 ⊇ MIN_RULE_ACTIVATION 的剔除集」
         #   —— 全部前件 μ_used ≥ τ ⇒ 激活度 = min(各前件 μ_used) ≥ τ = 0.1353
         #   > MIN_RULE_ACTIVATION ⇒ 绝对激活度闸对**有可判级前件**的规则
         #   永不触发（冗余可删的成立条件）。
         #
-        # 【注意】`μ_used` / `μ_alt` 的定义（**勿回退**成 μ_max/μ_second）：
+        # `μ_used` / `μ_alt` 的定义（**勿回退**成 μ_max/μ_second）：
         #   μ_used = 规则**实际引用的那个桶**上的隶属度
         #   μ_alt  = 该参数**其余桶**里隶属度的最大值（其余桶为空 ⇒ 0）
         #   competition = μ_used − μ_alt
@@ -671,10 +667,10 @@ class NumTskRuleNet:
         #   —— 这对工艺参数成立（当前值唯一 ⇒ 归属唯一）；对缺陷类维度**不成立**：
         #   规则库里 low/medium/high 三档**本来就并存**，跨档参与是设计意图
         #   （程度越严重，建议越激进）。
-        #   【注意】若让缺陷维也参与该判定，跨档规则会被打成「档位不符」
+        #   若让缺陷维也参与该判定，跨档规则会被打成「档位不符」
         #   ⇒ β 被压到 GATE_BETA_MIN（0.2）⇒ 建议被无故稀释（实测 3%~29%），
         #      且诊断里的「档位不符」计数**失真**（统计的是设计内的跨档，不是错配）。
-        #   【注意】**保留 τ 判定**：程度差太远时（跨两档 ⇒ μ=exp(-8)≈3.35e-4 < τ）
+        #   **保留 τ 判定**：程度差太远时（跨两档 ⇒ μ=exp(-8)≈3.35e-4 < τ）
         #   该规则确实不该参与（「极轻微」不该用「严重」的规则）。
         m1_beta = np.ones(shape=(self.rule_nums,), dtype=float)
         m1_unmatched = np.zeros(shape=(self.rule_nums,), dtype=bool)
@@ -683,7 +679,7 @@ class NumTskRuleNet:
         # 逐规则的「档位归属」分类（疗效指标要求**分开统计**）：
         #   mismatch = 存在某前件 competition < 0（=「档位不符」）
         #   match    = 全部前件 competition ≥ 0（=「档位相符」）
-        #   【注意】计算块里**不许 break**：τ 出局后仍要把其余前件的 competition 算完，
+        #   计算块里**不许 break**：τ 出局后仍要把其余前件的 competition 算完，
         #      否则分不清「τ 误杀了相符规则」还是「出局的是本就不符的规则」
         #      ⇒ 误杀率（假阴性）永远算不出来（要求双向统计）。
         m1_mismatch = np.zeros(shape=(self.rule_nums,), dtype=bool)
@@ -715,11 +711,11 @@ class NumTskRuleNet:
                     if alt > mu_alt:
                         mu_alt = alt
                 competition = mu_used - mu_alt
-                # 【注意】competition 无论 μ_used 是否达标都记（误杀率统计要用）
+                # competition 无论 μ_used 是否达标都记（误杀率统计要用）
                 competitions.append(competition)
                 if mu_used < GATE_TAU:
                     # 1. 未命中 ⇒ 整条规则出局（AND 语义）
-                    #    【注意】这里**不 break**：见上方 m1_mismatch 的注释
+                    #    这里**不 break**：见上方 m1_mismatch 的注释
                     m1_unmatched[i] = True
                     continue
                 beta_p = competition / GATE_EPSILON
@@ -743,42 +739,42 @@ class NumTskRuleNet:
 
         # 第三层（分组归一化 + priority × 匹配度加权）
         #
-        # 【注意】为什么按【输出变量】分组，而不是全局归一化：
+        # 按【输出变量】分组归一化（不是全局归一化）：
         #   全局分母让「全池规则条数」变成了每个建议的稀释系数 ——
         #   某个参数只被 1 条规则命中时，它的权重也只有 1/N（N = 全池条数），
         #   推荐值被压到 1/N（例：conf=0.1、结论 +2 被压成 +0.2）。
         #   分组后每个输出参数组内独立归一化 ⇒ 组内权重和恒为 1 ⇒
         #   聚合层裸累加 = **加权平均**，推荐量级与规则总数脱钩。
         #
-        # 【注意】匹配度权重（specificity）与 priority 是同类乘数，但含义不同：
+        # 匹配度权重（specificity）与 priority 是同类乘数，但含义不同：
         #   priority 是**人为设定的优先级**，specificity 是**匹配程度**
         #   （越精确越该被采信）。两者相乘后再归一化。
         spec_weights = np.asarray(
             [specificity_weight(s) for s in self.specificity_array], dtype=float)
         # M-1 的 β 乘进 raw（权重式）
         #   `raw = μ × priority × specificity × β_r`
-        #   【注意】β 必须乘在**归一化之前**：若在归一化后再压占比，
+        #   β 必须乘在**归一化之前**：若在归一化后再压占比，
         #      占比会被重新摊平 ⇒ 降权完全失效。
         raw = (rule_activations * np.asarray(priority_array) * spec_weights
                * m1_beta)
 
         # 绝对激活度下限（**与池大小无关**）：
         #   原始激活度过低的规则**不参与结论**。
-        #   【注意】这道闸不能省：分组归一化把权重变成了「组内纯相对量」——
+        #   分组归一化把权重变成了「组内纯相对量」——
         #      一条激活度近乎为零的规则（实测：低桶在远处 μ=exp(-8)≈3.35e-4）
         #      只要**独占某个输出参数组**，就会拿到组内占比 1.0 ⇒ 反而独占
         #      100% 的建议权重，把「几乎没匹配上」变成满额建议。
         #      这道闸必须显式存在，否则 C2 回归锁（低激活度不产出结论）失效。
         #   判据用**原始激活度**（不含 priority / specificity 乘数）——
         #   「这条规则到底匹配得多准」与人为权重无关。
-        #   【注意】这道闸（**输入侧绝对强度**）与下面「组内占比」那道闸**量纲不同**：
+        #   这道闸（**输入侧绝对强度**）与下面「组内占比」那道闸**量纲不同**：
         #      一个是绝对强度，一个是相对份额 ⇒ 各自独立取值
         #      （`MIN_RULE_ACTIVATION` / `MIN_GROUP_SHARE`）。
-        #   【注意】**与 M-1 的剔除集重叠**（τ=0.1353 的剔除集**严格包含**本闸）：
+        #   **与 M-1 的剔除集重叠**（τ=0.1353 的剔除集**严格包含**本闸）：
         #      M-1 要求「全部前件 μ_used ≥ τ」才让规则参与
         #      ⇒ 规则激活度 = min(各前件 μ_used) ≥ τ = 0.1353 > 0.01001
         #      ⇒ 本闸对**有可判级前件**的规则永不触发。
-        #      【注意】但**保留它**：无可判级前件的规则（激活度 0）仍由它兜底剔除。
+        #      但**保留它**：无可判级前件的规则（激活度 0）仍由它兜底剔除。
         #      （`m1_unmatched` = M-1 的 τ 判未命中 ⇒ 与本闸同一个去路。）
         too_weak = (rule_activations < MIN_RULE_ACTIVATION) | m1_unmatched
 
@@ -807,11 +803,11 @@ class NumTskRuleNet:
         # 无效激活过滤（**组内占比**下限，与 Mamdani 的结论隶属度下限**同值不同义**）：
         #   权重过低的规则不参与结论层 —— 否则它会以 delta≈0 的形式混进
         #   推荐列表（实测见过 confidence=1.68e-282 的项）。
-        #   【注意】阈值作用在【组内占比】上：占比是「这条规则在它所属参数组里
+        #   阈值作用在【组内占比】上：占比是「这条规则在它所属参数组里
         #      占多少」的相对量，与全池规模无关 ⇒ 阈值语义稳定。
         #   （绝对强度那道闸在上面 `too_weak` —— 两者量纲不同、缺一不可）
         #
-        # 【注意】mask 留一份：下面要统计「这道闸剔了多少、剔掉多大份额」
+        # mask 留一份：下面要统计「这道闸剔了多少、剔掉多大份额」
         #    ⇒ **放大倍数 = 1/(1−S)**（S = 被剔除规则的总份额，组内口径）。
         #    纯观测，**不设任何阈值、不改任何数值**
         #    （`MIN_GROUP_SHARE` 行）。
@@ -859,9 +855,8 @@ class NumTskRuleNet:
         # 观测（**只读，不改任何数值**）：占比闸的剔除效果
         #   「剔除后重新归一化」会把存活规则的组内权重**放大** `1/(1−S)` 倍
         #   （S = 该组被剔除规则的总份额）。
-        #   【注意】这个放大倍数**从未被量化过** ⇒ 这里只**记录**，不设护栏
-        #      （设护栏需要判据；拍一个数值等同无判据硬编码）。
-        #   【注意】S 直接由 `alive_sums` 反算（剔除前组内占比和恒为 1 ⇒
+        #   放大倍数**从未被量化过** ⇒ 这里只**记录**，不设护栏。
+        #   S 直接由 `alive_sums` 反算（剔除前组内占比和恒为 1 ⇒
         #      存活份额 = 1−S）⇒ 不受“占比本来就是 0”的规则干扰。
         dropped_counts = {}
         alive_counts = {}
@@ -912,10 +907,10 @@ class NumTskRuleNet:
 
         # M-1 门控观测（**只读，不改任何数值**）：三态分布
         #   诊断项「三态分布（未命中 / 边界 / 明确）」。
-        #   【注意】「边界态」是 **ε 的唯一在线探针**：ε 若被调大，
+        #   「边界态」是 **ε 的唯一在线探针**：ε 若被调大，
         #      相符规则会开始落进边界态（被误伤降权）⇒ 这条日志就是
         #      ε 的证伪信号（「相符规则上出现 boundary 标记」）。
-        #   【注意】「未命中」是 **τ 的在线探针**：它突然变大 ⇒ τ 压过头了
+        #   「未命中」是 **τ 的在线探针**：它突然变大 ⇒ τ 压过头了
         #      （或规则库长大后引入了大量「档位不符且偏离大」的规则）。
         if self.rule_nums:
             # 四态分布（「三态分布」+ 边界态两子情形拆分）：
@@ -924,7 +919,7 @@ class NumTskRuleNet:
             #   borderline = 命中、全部 competition ≥ 0，但最小者 < ε
             #                （归属一致但领先不足 ⇒ 连续衰减，**不算错配**）
             #   explicit   = 明确态
-            #   【注意】「错配」与「边界」必须分开：前者治法是**压到 β_min**（硬下限），
+            #   「错配」与「边界」必须分开：前者治法是**压到 β_min**（硬下限），
             #    后者是**连续衰减**；混在一起看不出 ε 有没有误伤。
             m1_states = {'unmatched': 0, 'mismatched': 0, 'borderline': 0,
                          'explicit': 0, 'no_gate': 0}
@@ -948,7 +943,7 @@ class NumTskRuleNet:
             #   口径 1（组内等权）：每组 = 一个输出参数 = 一条推荐
             #                ⇒ 该组「错配规则组内占比之和」→ 对所有组取均值
             #   口径 2（全池 raw 加权）：Σ错配raw / Σ存活raw（跨组可比）
-            #   【注意】这两个口径在 **M-1 旁路时同样可算**（τ=0 ⇒ 无出局，
+            #   这两个口径在 **M-1 旁路时同样可算**（τ=0 ⇒ 无出局，
             #      β_min=1 ⇒ 错配不降权）⇒ 可直接做 baseline vs M-1 对照。
             group_mismatch = {}
             raw_mismatch = 0.0
@@ -1022,7 +1017,7 @@ class NumTskRuleNet:
 
         # 输出组装（只保留有效激活的规则）
         #
-        # 【注意】三个列表必须**同步**构建：过滤掉的规则同时从
+        # 三个列表必须**同步**构建：过滤掉的规则同时从
         #    rule_list / activations_out / calculate_list 中消失，
         #    否则 zip 会把规则与激活度错位配对。
         rule_list = []
@@ -1045,7 +1040,7 @@ class NumTskRuleNet:
             rule_list.append(self.rule_dict[i].r_rule)
             activations_out.append(float(group_weights[i]))
             # 原始激活度（含 M-1 的 β 修正，不含 priority / specificity 乘数）
-            # 【注意】**含 β** 是口径约定：raw_activation 表达的是
+            # **含 β** 是口径约定：raw_activation 表达的是
             #    「这条规则到底匹配得多准」⇒ 必须包含「归属是否一致」这一维，
             #    否则一条被压到 β_min 的**档位不符**规则仍会报出 confidence=1.0
             #    （而它实际只占组内 20% 权重）⇒ 前端会把「把握不大」显示成
@@ -1067,22 +1062,12 @@ class NumTskRuleNet:
 
 
 # ============================================================================
-# 模块级导出
-# ============================================================================
-
-__all__ = [
-    'FuzzyRuleNet',       # Mamdani (提示层)
-    'NumTskRuleNet',      # 零阶 TSK (数值层，生产主路径)
-]
-
-
-# ============================================================================
 # 模块自检（仅 `python -m nets` 时执行）
 # ============================================================================
 
 if __name__ == '__main__':
     # 最小可运行 demo：1 条规则 + 1 个论域档案
-    # 【注意】net 吃的是**契约对象**（NumTskRule / KeywordProfile），不是裸 dict
+    # net 吃的是**契约对象**（NumTskRule / KeywordProfile），不是裸 dict
     rule_desc = 'IF inj_pres_1_low THEN inj_pres_1_add_5'
     keywords = [
         KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),

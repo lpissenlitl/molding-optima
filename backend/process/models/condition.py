@@ -46,6 +46,8 @@ class ProcessCondition(BusinessBaseModel):
         ('legacy_import', '历史工艺导入'),
         ('equipment_capture', '设备参数捕获'),
         ('process_transplant', '工艺移植'),
+        ('tuning_archive', '调机归档'),
+        ('archive_derivation', '基于现有档案派生'),
     ]
     origin_type = models.CharField(
         max_length=30,
@@ -150,6 +152,19 @@ class ProcessCondition(BusinessBaseModel):
         null=True, blank=True,
         related_name="+",
         verbose_name="材料信息",
+    )
+
+    # --- 当前使用版本 ---
+    # 指向本条件下"当前使用"的那条工艺参数版本。
+    # 工艺档案的一条 condition 可以挂多版合格工艺，本字段标出对外生效的那一版；
+    # 取参入口一律读本指针，不再按创建时间推断"最新即生效"。
+    # 指针为空或指向的行已软删时，取参回落「seq_idx 最大」的那版。
+    active_parameter = models.ForeignKey(
+        "ProcessParameter",
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="active_conditions",
+        verbose_name="当前使用工艺参数",
     )
 
     class Meta:

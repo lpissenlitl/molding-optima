@@ -110,13 +110,3 @@ def resolve_repository(
     from process.algorithms.fuzzy.library.repository import ResourceRepository
     logger.info('[library.provider] 资源来源 = 数据库')
     return ResourceRepository()
-
-
-__all__ = [
-    'resolve_repository',
-    'resolve_source',
-    'resolve_file_dir',
-    'SOURCE_DB',
-    'SOURCE_FILE',
-    'DEFAULT_SOURCE',
-]

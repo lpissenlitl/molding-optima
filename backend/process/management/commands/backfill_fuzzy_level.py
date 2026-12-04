@@ -1,6 +1,6 @@
 """规则关键字模糊档位（fuzzy_level）存量统一命令。
 
-背景：存量 `fuzzy_level` 需与现行 3 档词表对齐（分析见 docs/fuzzy-algorithm-diagnosis.md）。
+背景：存量 `fuzzy_level` 需与现行 3 档词表对齐。
 
 用法：
     python manage.py backfill_fuzzy_level                # 预览（默认不写库）

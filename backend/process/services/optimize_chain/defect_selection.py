@@ -1,9 +1,14 @@
-"""缺陷选取 —— 收敛 ``feedback['defects']``，定出**本轮处理哪个缺陷**。
+"""**缺陷选取** —— 收敛 ``feedback['defects']``，定出**本轮处理哪个缺陷**。
 
-【注意】**调用约束** —— 选取**只在 service 预处理层做一次**；结果交给调用方，
+**调用约束** —— 选取**只在 service 预处理层做一次**；结果交给调用方，
 **本模块不改入参**；引擎与 L2 **只读结果**，不重选、不重排。
 
-**口径 = 阶段序**（:class:`StagePriorityDefectStrategy`）。
+**口径 = 阶段序**（:class:`StagePriorityDefectStrategy`）—— 多缺陷反馈按
+调机阶段（注射段 → 保压段 → 外观段）取第一条有效项。
+
+阶段表（缺陷码 → 调机阶段的映射、阶段推进顺序）在
+:mod:`process.services.optimize_chain.stage_table` —— 本模块**按需导入**
+用到的符号，不转发阶段表。
 
 零 ORM、零 Django（本模块只认裸 dict）。
 """
@@ -11,7 +16,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
-from .decide_adjustment import sort_defects_by_stage
+from .stage_table import sort_defects_by_stage
 
 
 @dataclass
@@ -21,7 +26,7 @@ class DefectSelection:
     Attributes:
         keyword_name: 选中的缺陷英文码（SHORTSHOT / SHRINKAGE / …）。
         level: 严重程度（low / medium / high），与规则前件的档位词一致。
-        position: 缺陷位置（`DL` + 缺陷名 + 段号）。
+        position: 缺陷位置编码（`POS_*`，或用户自定义的现场描述）。
         strategy: 产出本结果的策略名（留痕用）。
         index: 选中项在原始列表里的下标。
         candidates: 全部候选缺陷码（留痕用 —— 反映用户提交了什么）。
@@ -63,7 +68,7 @@ class DefectSelection:
         字段与 ``feedback['defects']`` 里其它项**同名同形**
         ⇒ 收敛前后无需改名。
 
-        【注意】**调用限制** —— 只在已选出缺陷时调用（``keyword_name`` 非空）。
+        **调用限制** —— 只在已选出缺陷时调用（``keyword_name`` 非空）。
         """
         return {
             'keyword_name': self.keyword_name,
@@ -84,17 +89,20 @@ def _collect_candidates(defects: Sequence[Any]) -> List[str]:
 class StagePriorityDefectStrategy:
     """按调机阶段重排后取第一个有效缺陷的选取规则。
 
-    阶段表见 :mod:`process.services.optimize_chain.decide_adjustment`（含缺陷码→阶段映射与
-    阶段推进顺序）。
+    阶段表见 :mod:`process.services.optimize_chain.stage_table`
+    （含缺陷码→阶段映射与阶段推进顺序）。
 
-    【注意】**多缺陷反馈不按列表第一项**，而按**调机阶段**取：
-    - 「短射 + 缩水 ⇒ 先解决短射」（充填没打足就先打足）；
-    - 「缩水 + 飞边 ⇒ 先做缩水」—— 飞边**可能是模具问题而不是工艺问题**，
-      不该靠调机解决（对应规则原料 `FL-06` / `BN-01`）。
+    **多缺陷反馈不按列表第一项**，而按**调机阶段**取：
+    - 「短射 + 缩水 ⇒ 先解决短射」，注射段没打足就先打足；
+    - 「缩水 + 飞边 ⇒ 先解决飞边」，飞边归注射段，排在保压段之前；
+    - 「缩水 + 偏大 ⇒ 同在保压段」，保持用户提交顺序，不改。
 
-    【注意】``index`` 记的是**用户提交列表里的原始下标**（不是重排后的位置）。
+    **不追求覆盖所有缺陷组合** —— 段序只表达推进顺序；组合归因（如缩水与
+    飞边同时出现 ⇒ 优先查模）由调机策略侧按缺陷码组合识别。
 
-    【注意】**``skipped`` 记的是「全部」无效项**（原始顺序）—— 语义是
+    ``index`` 记的是**用户提交列表里的原始下标**（不是重排后的位置）。
+
+    **``skipped`` 记的是「全部」无效项**（原始顺序）—— 语义是
     「用户提交了但没被采用的项」，要**完整审计**。
     """
 
@@ -136,7 +144,7 @@ class StagePriorityDefectStrategy:
 
 
 #: 本模块的选取规则（**阶段序**）—— 阶段推进顺序见
-#: :data:`process.services.optimize_chain.decide_adjustment.STAGE_ORDER`。
+#: :mod:`process.services.optimize_chain.stage_table`。
 DEFAULT_STRATEGY = StagePriorityDefectStrategy()
 
 
@@ -157,17 +165,10 @@ def select_defect(
         - ``defect_selection`` —— 选取留痕。
     """
     source = feedback or {}
-    selection = DEFAULT_STRATEGY.select(source.get('defects') or [])
+    defects = source.get('defects') or []
+    selection = DEFAULT_STRATEGY.select(defects)
     return {
         **source,
         'defects': [] if selection.is_empty() else [selection.to_defect_item()],
         'defect_selection': selection.to_trace(),
     }
-
-
-__all__ = [
-    'DEFAULT_STRATEGY',
-    'DefectSelection',
-    'StagePriorityDefectStrategy',
-    'select_defect',
-]

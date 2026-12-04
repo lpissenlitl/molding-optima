@@ -183,6 +183,88 @@ def get_parameter_tree(condition_id: int = None) -> List[dict]:
 
 
 # ============================================================================
+# 工艺档案：版本链与建档血缘（只读解析）
+# ============================================================================
+#
+# 工艺档案的一个 condition 可挂多版合格工艺，版本关系由 parent_param 表达：
+# - 非链首：parent 指向同一 condition 的上一版（版本时间轴）
+# - 链首：parent 可跨 condition，指向建档来源（调机结果 / 移植源 / 派生源档案）
+#
+# 血缘只判一级：源头 = 链首的 parent，不沿链递归。
+
+
+def resolve_first_parameter(condition: ProcessCondition) -> ProcessParameter | None:
+    """取某 condition 下的链首版本（版本时间轴的第一个节点）。
+
+    判定口径：seq_idx 最小者；seq_idx 全空时回落创建时间最早者。
+    取参 / 血缘 / 时间轴三处统一走本函数，避免各处自行排序导致口径漂移。
+    """
+    qs = ProcessParameter.objects.filter(process_condition_id=condition.id)
+    first = qs.exclude(seq_idx__isnull=True).order_by("seq_idx", "id").first()
+    if first is not None:
+        return first
+    return qs.order_by("created_at", "id").first()
+
+
+def resolve_latest_parameter(condition: ProcessCondition) -> ProcessParameter | None:
+    """取某 condition 下的最新追加版本（版本时间轴的最后一个节点）。
+
+    判定口径：seq_idx 最大者；seq_idx 全空时回落创建时间最晚者。
+    与 resolve_first_parameter 对称，两者共同构成「链首 / 链尾」的唯一口径来源，
+    取参（指针失效时）、回填脚本、版本时间轴排序都走这一份规则，避免口径漂移。
+    """
+    qs = ProcessParameter.objects.filter(process_condition_id=condition.id)
+    latest = qs.exclude(seq_idx__isnull=True).order_by("-seq_idx", "-id").first()
+    if latest is not None:
+        return latest
+    return qs.order_by("-created_at", "-id").first()
+
+
+def resolve_lineage_source(condition: ProcessCondition) -> dict | None:
+    """解析某 condition 的建档血缘来源。
+
+    口径：链首的 parent_param 属于**另一条** condition 时即建档来源
+    （调机结果 / 移植源 / 派生源档案）；链首无 parent 即无外部源头。
+
+    软删兜底：源行被软删后仍要能看出「来源存在但已删除」，
+    因此统一走 all_objects 查询，查不到时按「已删除」返回，不冒充无来源。
+    """
+    first = resolve_first_parameter(condition)
+    if first is None:
+        return None
+    parent_id = first.parent_param_id
+    if not parent_id:
+        return None
+
+    parent = ProcessParameter.all_objects.filter(id=parent_id).first()
+    if parent is None:
+        return {
+            "condition_id": None,
+            "condition_no": None,
+            "parameter_id": parent_id,
+            "parameter_no": None,
+            "param_source": None,
+            "is_deleted": True,
+        }
+
+    source_condition = ProcessCondition.all_objects.filter(
+        id=parent.process_condition_id
+    ).first()
+    if source_condition is not None and source_condition.id == condition.id:
+        # 链首的父仍在同一 condition 内 ⇒ 不构成跨条目的建档血缘
+        return None
+
+    return {
+        "condition_id": source_condition.id if source_condition else None,
+        "condition_no": source_condition.condition_no if source_condition else None,
+        "parameter_id": parent.id,
+        "parameter_no": parent.parameter_no,
+        "param_source": parent.param_source,
+        "is_deleted": parent.is_deleted,
+    }
+
+
+# ============================================================================
 # parameter 独立服务
 # parameter 是独立业务对象, URL 不嵌套 condition_id (/api/processes/parameters/<int:parameter_id>/)
 # - service 函数一律不带 _in_condition 后缀
@@ -314,7 +396,7 @@ def update_parameter(parameter_id: int, parameter: dict) -> dict:
         dict: 更新后的 parameter 序列化字典
 
     Raises:
-        BizException: parameter 不存在 / parameter.setting_process 为空 / 该轮次已归档
+        BizException: parameter 不存在 / parameter.setting_process 为空 / 该轮次已封存
     """
     parameter_obj = ProcessParameter.all_objects.filter(id=parameter_id).first()
     if not parameter_obj:

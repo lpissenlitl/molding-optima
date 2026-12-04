@@ -235,6 +235,8 @@ class RuleMethod(BusinessBaseModel):
         ('expert', '专家经验'),
         ('rule_miner', '规则挖掘'),
         ('llm', '大模型生成'),
+        # 可移植规则：未绑段位的规则（运行时按本轮段配置铺开）
+        ('portable', '可移植规则'),
     ]
     source = models.CharField(max_length=20, choices=SOURCE_TYPES, verbose_name="规则来源")
 

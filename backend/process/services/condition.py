@@ -24,7 +24,10 @@ from django.db.models import Q, Count
 
 from extensions.exceptions import (
     BizException, ERROR_DATA_NOT_FOUND, ERROR_ILLEGAL_ARGUMENT,
-    ERROR_REQUIRED_FIELD,
+    ERROR_REQUIRED_FIELD, ERROR_ACCESS_DENIED,
+)
+from process.exceptions import (
+    ERROR_PROCESS_ARCHIVE_VERSION_READONLY, ERROR_PROCESS_PARAMETER_NOT_FOUND,
 )
 from process.models import (
     ProcessCondition, ProcessParameter, TuningRecord, Recommendation,
@@ -34,7 +37,9 @@ from utils.validation import validate_pk, validate_id_list
 from utils.db import build_filters, parse_ordering, paginate_queryset
 from utils.objects import safe_get
 from utils.code_generator import generate_unique_code
-from process.services.tuning import tuning_result_from_record, is_record_sealed
+from process.services.tuning import (
+    tuning_result_from_record, is_record_sealed, snapshot_parameter,
+)
 from process.services.parameter_optimize import build_recommendation_suggestion
 
 _logger = logging.getLogger(__name__)
@@ -481,10 +486,12 @@ def _create_process_condition(company_id: int, organization_id: int, **kwargs):
         "organization_id": organization_id,
         "status": "draft",
         "condition_no": generate_unique_code("PCOND"),
-        "origin_type": "manual_creation",
         "process_context": process_context,
         "process_context_snapshot": process_context_snapshot,
     })
+    # 起源类型可由调用方指定（如「另建工艺档案」⇒ archive_derivation），
+    # 未指定才落默认的「手工新建」—— 硬覆盖会让调用方的意图被吃掉。
+    kwargs.setdefault("origin_type", "manual_creation")
     return ProcessCondition.create_with_check(**kwargs)
 
 
@@ -518,6 +525,50 @@ def _get_process_condition_by_id(condition_id: int, company_id: int = None) -> P
 # CRUD 基础服务
 # ============================================================================
 
+
+def resolve_active_parameter(condition: ProcessCondition) -> ProcessParameter | None:
+    """取 condition 的「当前使用版」。
+
+    口径：读 active_parameter 指针；指针为空或指向的行已软删 ⇒ 回落「最新追加版」
+    （seq_idx 最大，全空时按创建时间最晚）。不用「创建时间最新」定位，
+    避免同秒写入或时钟偏差导致取错版本。
+    """
+    active_id = condition.active_parameter_id
+    if active_id:
+        active = ProcessParameter.all_objects.filter(id=active_id).first()
+        if active is not None and not active.is_deleted:
+            return active
+
+    # 局部 import 避免循环引用（condition.py 与 parameter.py 互依）
+    from process.services.parameter import resolve_latest_parameter
+    return resolve_latest_parameter(condition)
+
+
+def _get_lineage_source_parameter(parent_parameter_id, company_id: int = None):
+    """取建档来源版本（跨 condition 的血缘源）。
+
+    校验：来源必须存在、未软删、属于当前租户。
+    """
+    if not parent_parameter_id:
+        return None
+    source = ProcessParameter.all_objects.filter(id=parent_parameter_id).first()
+    if source is None or source.is_deleted:
+        raise BizException(
+            ERROR_PROCESS_PARAMETER_NOT_FOUND,
+            f"建档来源工艺参数不存在: id={parent_parameter_id}",
+        )
+    if (
+        company_id is not None
+        and source.company_id is not None
+        and source.company_id != company_id
+    ):
+        raise BizException(
+            ERROR_ACCESS_DENIED,
+            f"无权引用其他公司的工艺参数: id={parent_parameter_id}",
+        )
+    return source
+
+
 @transaction.atomic
 def create_condition(company_id: int, organization_id: int, **kwargs):
     """创建工艺条件 + 可选第一条工艺参数。
@@ -526,6 +577,9 @@ def create_condition(company_id: int, organization_id: int, **kwargs):
         kwargs:
             - condition: dict 工艺条件字段 (必填)
             - parameter: dict 含 setting_process 的前端嵌套结构 或 flat 字段 (可选)
+            - parent_parameter_id: 建档来源版本 ID (可选)
+              —— 链首版本的 parent_param 指向它，记录这条工艺的血缘
+              （调机结果 / 移植源 / 派生源档案）；不传即无外部源头
 
     Returns:
         dict: condition 详情（含 parameter, 如有）
@@ -536,6 +590,7 @@ def create_condition(company_id: int, organization_id: int, **kwargs):
     """
     condition_kwargs = kwargs.get("condition")
     parameter = kwargs.get("parameter")
+    parent_parameter_id = kwargs.get("parent_parameter_id")
 
     if not condition_kwargs:
         raise BizException(ERROR_ILLEGAL_ARGUMENT, "请确定工艺条件信息存在")
@@ -550,15 +605,24 @@ def create_condition(company_id: int, organization_id: int, **kwargs):
     if "setting_process" in parameter:
         parameter_kwargs = _frontend_to_condition_dict(parameter["setting_process"])
     else:
-        parameter_kwargs = parameter
+        parameter_kwargs = dict(parameter)
 
     parameter_kwargs.update({
         "company_id": company_id,
         "organization_id": organization_id,
         "process_condition_id": condition.id,
-        "param_source": "unknown",
     })
-    ProcessParameter.create_with_check(**parameter_kwargs)
+    parameter_kwargs.setdefault("param_source", "unknown")
+    new_parameter = ProcessParameter.create_with_check(**parameter_kwargs)
+
+    # 建档血缘: 链首版本的 parent 指向来源版本
+    source = _get_lineage_source_parameter(parent_parameter_id, company_id=company_id)
+    if source is not None:
+        new_parameter.update_info(parent_param=source)
+
+    # 当前使用版 = 首条版本
+    condition.update_info(active_parameter=new_parameter)
+
     return get_condition(condition.id, view_type="parameter")
 
 
@@ -629,22 +693,261 @@ def update_record(
         # 业务身份锁字段被 update_condition 静默忽略 (不抛错), 前端可无脑发整个 condition
         update_condition(condition_id, company_id=company_id, condition=condition_data)
 
-    # 2. parameter 部分（找 latest, 调 parameter_service.update_parameter）
+    # 2. parameter 部分（改当前使用版）
     if parameter_data and "setting_process" in parameter_data:
         # 局部 import 避免循环引用
         from process.services.parameter import update_parameter
         condition = _get_process_condition_by_id(condition_id, company_id=company_id)
-        latest = (
-            condition.process_parameters
-            .filter(is_deleted=False)
-            .order_by("-created_at", "-id")
-            .first()
-        )
-        if not latest:
+        active = resolve_active_parameter(condition)
+        if not active:
             raise BizException(ERROR_DATA_NOT_FOUND, "工艺参数不存在")
-        update_parameter(latest.id, parameter_data)
+        # 历史版本只读：只允许改当前使用版；历史版要改请基于它生成新版本
+        target_id = parameter_data.get("parameter_id")
+        if target_id is not None and int(target_id) != active.id:
+            raise BizException(
+                ERROR_PROCESS_ARCHIVE_VERSION_READONLY,
+                f"parameter_id={target_id} 是历史版本，只读不可修改；如需调整请基于该版本生成新版本",
+            )
+        update_parameter(active.id, parameter_data)
 
     return get_condition_frontend(condition_id, company_id=company_id)
+
+
+def _parameter_field_label(field_name: str) -> str:
+    """取工艺参数字段的中文标签（变更摘要展示用）。"""
+    for f in ProcessParameter._meta.fields:
+        if f.name == field_name:
+            return f.verbose_name
+    return field_name
+
+
+@transaction.atomic
+def append_parameter_version(
+    condition_id: int,
+    base_parameter_id: int,
+    parameter_data: dict,
+    change_note: str = None,
+    param_source: str = "manual_adjusted",
+    company_id: int = None,
+) -> dict:
+    """基于某一版追加一个新版本（工艺档案的「基于此版本调整」）。
+
+    与 update_record 的分工：
+    - update_record：就地覆盖**当前使用版**（改小错不留旧值）
+    - 本函数：追加新版本，基准版原样保留（任何改动都留痕）
+
+    新版本自动成为当前使用版；基准版降为历史版本（只读不可改）。
+
+    Args:
+        condition_id: 工艺条件 ID
+        base_parameter_id: 基准版本 ID（必须属于该 condition）
+        parameter_data: parameter 业务容器（含 setting_process，NEST 格式）
+        change_note: 人工写的调整说明，选填
+        param_source: 新版本的参数来源标记
+        company_id: 租户 ID（不为 None 时按租户过滤）
+
+    Returns:
+        dict: 新版本信息 + 变更摘要 changed_fields
+    """
+    from .optimize_chain.consistent_params import (
+        build_consistent_params, diff_numeric_fields, numeric_snapshot,
+    )
+    from .optimize_chain.check_params import judge_param_validity
+    from .shared.param_precision import quantize_params
+
+    valid_sources = {code for code, _label in ProcessParameter.PARAMETER_SOURCE_CHOICES}
+    if param_source not in valid_sources:
+        raise BizException(
+            ERROR_ILLEGAL_ARGUMENT,
+            f"param_source 取值非法: {param_source}",
+        )
+
+    condition = _get_process_condition_by_id(condition_id, company_id=company_id)
+    base = ProcessParameter.objects.filter(
+        id=base_parameter_id,
+        process_condition_id=condition_id,
+        is_deleted=False,
+    ).first()
+    if not base:
+        raise BizException(
+            ERROR_PROCESS_PARAMETER_NOT_FOUND,
+            f"基准版本不属于该工艺条件或已删除: parameter_id={base_parameter_id}",
+        )
+
+    if not parameter_data:
+        raise BizException(ERROR_ILLEGAL_ARGUMENT, "parameter 不能为空")
+    if "setting_process" in parameter_data:
+        setting_process = parameter_data["setting_process"]
+        if not setting_process:
+            raise BizException(
+                ERROR_ILLEGAL_ARGUMENT,
+                "parameter.setting_process 不能为空 (NEST 透传需含 5 段设置)",
+            )
+        parameter_kwargs = _frontend_to_condition_dict(setting_process)
+    else:
+        parameter_kwargs = dict(parameter_data)
+
+    # 第3层：让参数集自洽（基准版旧值 = 传导依据）
+    base_snapshot = numeric_snapshot(base)
+    consistent_params = build_consistent_params(parameter_kwargs, base_snapshot)
+    if consistent_params.touched:
+        _logger.info('append_parameter_version consistent params: %s', consistent_params.summary())
+
+    # 第4层 · 规范化：统一小数位（落库与校验同用这一份值）
+    final_values = quantize_params(consistent_params.values)
+
+    # 第4层：判定参数合理性（只报不阻断）
+    check_report = judge_param_validity(final_values)
+    if not check_report.ok:
+        _logger.info('append_parameter_version check report: %s', check_report.summary())
+
+    new_parameter = ProcessParameter.create_with_check(
+        process_condition=condition,
+        parent_param=base,
+        param_source=param_source,
+        change_note=change_note or None,
+        company_id=condition.company_id,
+        organization_id=condition.organization_id,
+        **final_values,
+    )
+
+    # 新版本成为当前使用版
+    condition.update_info(active_parameter=new_parameter)
+
+    # 变更摘要：与基准版实时比对（不落库）
+    changed = diff_numeric_fields(base_snapshot, final_values)
+    changed_fields = [
+        {
+            "field": name,
+            "label": _parameter_field_label(name),
+            "old": base_snapshot.get(name),
+            "new": final_values.get(name),
+        }
+        for name in sorted(changed)
+    ]
+
+    result = new_parameter.to_dict()
+    result.setdefault("parent_param_id", new_parameter.parent_param_id)
+    result["is_active"] = True
+    result["changed_fields"] = changed_fields
+    return result
+
+
+@transaction.atomic
+def create_condition_from_version(
+    source_parameter_id: int,
+    condition_data: dict,
+    company_id: int = None,
+    organization_id: int = None,
+    parameter_data: dict = None,
+) -> dict:
+    """基于某个版本另建一条工艺条件（新的档案条目）。
+
+    场景：用户不想在原档案上继续调，想另起一条独立档案。
+    新条目的链首版本 parent 指向源版本 ⇒ 建档血缘可追。
+
+    Args:
+        source_parameter_id: 源版本 ID（任意 condition 的任意版本，历史版也可）
+        condition_data: 新工艺条件的字段
+        parameter_data: 新条目的参数（不传则沿用源版本的参数值）
+        company_id / organization_id: 租户上下文
+
+    Returns:
+        dict: 新 condition 详情
+    """
+    source = _get_lineage_source_parameter(source_parameter_id, company_id=company_id)
+    if source is None:
+        raise BizException(ERROR_PROCESS_PARAMETER_NOT_FOUND, "源工艺参数不存在")
+
+    from process.services.tuning import snapshot_parameter
+
+    condition_fields = dict(condition_data or {})
+    condition_fields.setdefault("origin_type", "archive_derivation")
+
+    if parameter_data:
+        payload = dict(parameter_data)
+    else:
+        # 沿用源版本参数值（只拷工艺标量字段）
+        payload = {
+            k: v for k, v in snapshot_parameter(source).items()
+            if k not in ("parameter_no", "seq_idx", "param_source", "change_note")
+        }
+    payload.setdefault("param_source", "manual_adjusted")
+
+    return create_condition(
+        company_id=company_id,
+        organization_id=organization_id,
+        condition=condition_fields,
+        parameter=payload,
+        parent_parameter_id=source.id,
+    )
+
+
+@transaction.atomic
+def archive_tuning_round_to_archive(
+    source_parameter_id: int,
+    condition_data: dict,
+    company_id: int = None,
+    organization_id: int = None,
+) -> dict:
+    """把某一轮调机结果归档为一条独立的工艺档案条目。
+
+    场景：智能调机页的「归档为工艺档案」。
+
+    为什么归档 = 另起一条独立档案（而不是把调机 condition 就地转正）：
+    - 调机链路存的是「试过什么」（含不合格轮次、缺陷记录、迭代轨迹），
+      档案库存的是「合格且可复用的工艺」，两者是不同业务对象；
+    - 就地转正会把调机轨迹一并带进档案，破坏「档案只收合格工艺」的口径。
+
+    前置口径（后端强制，前端禁用按钮只是提示层）：
+    - 源轮次必须已保存评价（不能是 pending）
+    - 源轮次评价必须为「合格」
+
+    落库结果：
+    - 新档案 origin_type='tuning_archive'（调机归档），condition_no 由后端生成
+    - 首版参数沿用源轮次的**落库值**（不用前端快照），parent 指向源版本 ⇒ 血缘可追
+    """
+    source = _get_lineage_source_parameter(source_parameter_id, company_id=company_id)
+    if source is None:
+        raise BizException(ERROR_PROCESS_PARAMETER_NOT_FOUND, "源调机轮次不存在")
+
+    record = (
+        TuningRecord.objects
+        .filter(process_parameter=source)
+        .order_by("-created_at")
+        .first()
+    )
+    if record is None or record.result == "pending":
+        raise BizException(
+            ERROR_ILLEGAL_ARGUMENT, "该轮尚未保存试模结果，无法归档为工艺档案"
+        )
+    if record.result != "qualified":
+        raise BizException(
+            ERROR_ILLEGAL_ARGUMENT,
+            f"该轮评价为「{record.get_result_display()}」，工艺档案只收合格工艺",
+        )
+
+    # 首版参数：沿用源轮次的落库值（工艺标量字段），来源标记继承源轮次
+    payload = {
+        k: v for k, v in snapshot_parameter(source).items()
+        if k not in ("parameter_no", "seq_idx", "change_note")
+    }
+    payload["param_source"] = source.param_source or "manual_adjusted"
+    payload["change_note"] = (
+        f"由调机第 {source.seq_idx} 轮归档" if source.seq_idx is not None else "由调机归档"
+    )
+
+    condition_fields = dict(condition_data or {})
+    # 强制：归档来源固定为「调机归档」，不接受调用方改写
+    condition_fields["origin_type"] = "tuning_archive"
+
+    return create_condition_from_version(
+        source_parameter_id=source_parameter_id,
+        condition_data=condition_fields,
+        parameter_data=payload,
+        company_id=company_id,
+        organization_id=organization_id,
+    )
 
 
 @transaction.atomic
@@ -732,8 +1035,8 @@ def get_condition_frontend(condition_id: int, company_id: int = None) -> dict:
     用于"移植（Transplant）"页和"参数表单（ProcessParameterForm）"加载前端结构。
     """
     condition = _get_process_condition_by_id(condition_id, company_id=company_id)
-    # 档案参数 = 最新一条 parameter（同 created_at 时取 id 最大）
-    parameter = condition.process_parameters.order_by("-created_at", "-id").first()
+    # 档案参数 = 当前使用版（指针；为空或指向软删行时回落 seq_idx 最大）
+    parameter = resolve_active_parameter(condition)
     if not parameter:
         raise BizException(ERROR_DATA_NOT_FOUND, "工艺参数不存在")
 
@@ -781,9 +1084,26 @@ def get_condition_with_parameter_list(condition_id: int, company_id: int = None)
         is_deleted=False,
     ).order_by("seq_idx", "id").all()
 
+    # 局部 import 避免循环引用
+    from process.services.parameter import resolve_lineage_source
+
+    active = resolve_active_parameter(condition)
+    active_id = active.id if active else None
+    parameter_items = []
+    for p in parameters:
+        item = p.to_dict()
+        item.setdefault("parent_param_id", p.parent_param_id)
+        item.setdefault("seq_idx", p.seq_idx)
+        item.setdefault("param_source", p.param_source)
+        item.setdefault("change_note", p.change_note)
+        item["is_active"] = (p.id == active_id)
+        parameter_items.append(item)
+
     return {
         "condition": condition.to_dict(),
-        "parameters": [p.to_dict() for p in parameters],
+        "active_parameter_id": active_id,
+        "lineage": resolve_lineage_source(condition),
+        "parameters": parameter_items,
     }
 
 
@@ -916,9 +1236,9 @@ def get_condition_list(
             "parameters_count": item.parameters_count,
         }
         params = list(item.process_parameters.all())
-        # 档案参数 = 最新一条 parameter（同 created_at 时取 id 最大），
+        # 档案参数 = 当前使用版（指针；为空或指向软删行时回落 seq_idx 最大），
         # 与 update_record / get_condition_frontend 的定位口径保持一致
-        latest = max(params, key=lambda p: (p.created_at, p.id), default=None) if params else None
+        latest = resolve_active_parameter(item)
 
         # 归一化“起源”：档案视角只算档案参数（1 条），调机视角算全部轮次
         origin_params = [latest] if (view_type == "parameter" and latest is not None) else params
@@ -929,12 +1249,13 @@ def get_condition_list(
         result["origin_summary"] = origin_summary
 
         if view_type == "parameter" and latest is not None:
-            # 工艺参数模式：附加档案参数 (最新一条 parameter)
+            # 工艺参数模式：附加档案参数 (当前使用版)
             param_data = latest.to_dict()
             # 补 parent_param_id（to_dict 会排除反向关系）
             if "parent_param_id" not in param_data:
                 param_data["parent_param_id"] = latest.parent_param_id
             result["parameter"] = param_data
+        result["active_parameter_id"] = latest.id if latest else None
         results.append(result)
 
     return pagination["total_count"], results

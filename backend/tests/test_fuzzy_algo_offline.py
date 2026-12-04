@@ -8,7 +8,7 @@ r"""模糊推理算法「脱离前端 + 脱离数据库 + 脱离 Django」的独
 与既有脚本的分工
 ----------------
 - ``tests/fuzzy_kernel/_snapshot_core.py``  ：**回归护栏**（证明「输出没变」）
-- ``tests/verify_fuzzy_algo_db.py``        ：**规则层复验**（连 DB，止步 ``build_rule_objects``）
+- ``tests/_verify_fuzzy_algo_db.py``      ：**规则层复验**（连 DB，止步 ``build_rule_objects``）
 - 本文件                                 ：**功能自检**（证明「算法能工作」）
 
 参照系（关键：不引用任何被测实现函数）
@@ -65,7 +65,11 @@ if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
 from process.algorithms.fuzzy.engine import FuzzyEngine  # noqa: E402
-from process.algorithms.fuzzy.fuzzy_core.parsing import parse_rule  # noqa: E402
+from process.algorithms.fuzzy.fuzzy_core.parsing import (  # noqa: E402
+    is_param_name,
+    is_position_name,
+    parse_rule,
+)
 from process.algorithms.fuzzy.fuzzy_core.profiles import (  # noqa: E402
     KeywordProfile,
     RuleProfile,
@@ -80,6 +84,8 @@ KW = {
                                 min_val=0.0, max_val=1.0, step=0.25),
     'DLUNDERSIZE1': KeywordProfile(keyword='DLUNDERSIZE1', lvl=5,
                                    min_val=0.0, max_val=1.0, step=0.25),
+    'POS_FILL_1': KeywordProfile(keyword='POS_FILL_1', lvl=5,
+                                 min_val=0.0, max_val=1.0, step=0.25),
     # 工艺参数维度
     'IV0': KeywordProfile(keyword='IV0', lvl=3,
                           min_val=0.0, max_val=100.0, step=1.0),
@@ -414,6 +420,39 @@ def test_defect_position_dimension_participates():
     r = recs[0]
     assert r.recommended_value == pytest.approx(40.0)
     assert r.confidence == pytest.approx(1.0)
+
+
+def test_position_code_dimension_participates():
+    """业务口径：位置编码（`POS_` 前缀）与存量位置维度名同权 —— 都能作缺陷类维度参与推理并命中。
+
+    UNDERSIZE: 档位 low(桶1 中心 .25) 对前件 low(桶1) ⇒ μ=1
+    POS_FILL_1: 引擎取 high 档(桶3 中心 .75) 对前件 high(桶3) ⇒ μ=1
+      ⇒ 激活度 = 1.0 ⇒ delta = 5.0 ⇒ 推荐值 40.0
+    """
+    recs, _ = run([rule('IF UNDERSIZE_low AND POS_FILL_1_high THEN PP0_add_5')],
+                  ctx(defect_name='UNDERSIZE', level='low', position='POS_FILL_1',
+                      params={'hold_pres_1': 35.0}))
+
+    assert len(recs) == 1, '实际 %d 条' % len(recs)
+    r = recs[0]
+    assert r.recommended_value == pytest.approx(40.0)
+    assert r.confidence == pytest.approx(1.0)
+
+
+def test_position_name_is_not_a_process_param_name():
+    """业务口径：两套位置命名都不算工艺参数名。
+
+    判错的后果：位置名会被当成工艺参数进参数集合、进推荐结果的参数集 ⇒ 冒出非参数条目。
+    - 新位置编码 `POS_FILL_1`（反馈端提交）；
+    - 存量位置维度名 `DLUNDERSIZE1`（规则编辑页选取，仍被规则引用）。
+    """
+    assert is_position_name('POS_FILL_1') is True
+    assert is_position_name('DLUNDERSIZE1') is True
+    assert is_param_name('POS_FILL_1') is False
+    assert is_param_name('DLUNDERSIZE1') is False
+    # 真实工艺参数名不受影响
+    assert is_param_name('IV0') is True
+    assert is_param_name('inj_pres_1') is True
 
 
 # =============================================================================

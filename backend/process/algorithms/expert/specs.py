@@ -456,17 +456,3 @@ REQUIRED_POLYMER_FIELDS: Tuple[str, ...] = derive_required_fields(POLYMER_INFO_F
 # 字段完整性校验与字段转换函数：见 algorithms/common/field_contract.py
 #（通用机制，非 expert 专属；本文件只定 expert 自己的字段字典）
 
-
-__all__ = [
-    # 字段定义
-    "MACHINE_INFO_FIELDS",
-    "POLYMER_INFO_FIELDS",
-    "MOLD_INFO_SPEC",
-    # 派生（自动从 mapping 推导）
-    "REQUIRED_MOLD_INFO_FIELDS",
-    "REQUIRED_MACHINE_FIELDS",
-    "REQUIRED_POLYMER_FIELDS",
-    # 以下为 algorithms/common/field_contract.py 的 re-export（兼容旧调用方，非本文件定义）
-    "audit_field_completeness",
-    "drive_system_to_power_method",
-]

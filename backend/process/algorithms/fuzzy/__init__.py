@@ -16,13 +16,11 @@ algorithm_type='optimization'，由 condition service 通过 AlgorithmRegistry �
 
 命名约定：`specs` = 对外接口格式（与 expert 包同名同层）；`profiles` = 内核输入契约；`engine` = 模糊推理引擎（与类名 `FuzzyEngine` 对应）；`recommendations` = 推理结果 → 对外推荐契约（与 `base.AlgorithmRecommendation` 同词根）。
 
-【注意】**算法命名空间在本包内**（``field_names`` 字段名映射 + ``device_limits``
-算法族表）：算法字段名（``IV0`` / ``IP0`` / ``MEL``）是**模糊规则库的内部命名**，
-只在 fuzzy 推理网络里成立 ⇒ 命名契约与被命名的算法住同一个包；
-**跨出算法边界的字段名一律是 ORM 业务字段名**（``inj_spd_1`` / ``met_end_pos``），
-service 层与其它算法线不认算法名。
+算法命名空间在本包内（``field_names`` 字段名映射 + ``device_limits``
+算法组表）；**跨出算法边界的字段名一律是 ORM 业务字段名**
+（``inj_spd_1`` / ``met_end_pos``），service 层与其它算法线不认算法名。
 
-【注意】`recommendations` 产出的具体类型是 **`FuzzyRecommendation`**（`base.AlgorithmRecommendation` 的**子类**）——
+`recommendations` 产出的具体类型是 **`FuzzyRecommendation`**（`base.AlgorithmRecommendation` 的**子类**）——
 比基类多挂一个 `conflict` 视图：
 **同参数命中规则方向相反时**非空，用来显式暴露「多条规则互相抵消」这种静默失败。
 **只加标记、不改数值**（建议值 / 方向 / 置信度一字未变）；

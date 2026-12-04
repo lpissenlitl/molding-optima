@@ -109,7 +109,7 @@ def test_apply_temperature_bound_not_mutate_input():
 
 
 def test_apply_temperature_bound_non_temperature():
-    """非温度类参数 / 无权威源 ⇒ 原样返回（不误伤其它族）。"""
+    """非温度类参数 / 无权威源 ⇒ 原样返回（不误伤其它组）。"""
     profile = KeywordProfile(keyword='IV0', lvl=5, min_val=0.0, max_val=120.0,
                               step=40.0)
     limits = resolve_temperature_limits(PP_POLYMER)
@@ -168,7 +168,7 @@ def test_load_keyword_profiles_dispatch():
     # 非温度类 ⇒ 不受影响
     assert by_name['IV0'].min_val == 0.0, by_name['IV0']
     assert by_name['IV0'].max_val == 120.0, by_name['IV0']
-    print("[PASS] 装配层按参数族分流（整段换 / 分段不动 / 其它不动）")
+    print("[PASS] 装配层按参数组分流（整段换 / 分段不动 / 其它不动）")
 
 
 def test_load_keyword_profiles_fallback():

@@ -27,7 +27,7 @@
 
 ### 现象定义
 
-制品**没有被塑料完全充填**。判定通常用"短射件重量 vs 制品总重"（本项目的 `fill_gap`）。
+制品**没有被塑料完全充填**。判定通常用"短射件重量 vs 制品总重"（本项目比较 `observation.actual_product_weight` 与 `mold.total_product_weight`）。
 
 ### 4M 归因表
 

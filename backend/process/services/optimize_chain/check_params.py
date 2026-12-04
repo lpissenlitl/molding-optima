@@ -31,17 +31,16 @@
 **差值**超限）与**工艺窗口越限**（经验区间）；
 **超可设定上限**复用那边的识别函数 ⇒ 同一判据只判一处。
 
-【注意】**所有参数一视同仁**：位置参数（注射位置 / 计量位置 / 储料终止位置 /
+**所有参数一视同仁**：位置参数（注射位置 / 计量位置 / 储料终止位置 /
 VP 切换位置）与压力 / 速度参数**同构** —— 都是「设定工艺参数」，上限都是
 「这台机器这个能力项最多能设到多少」⇒ 只判一条，不分两类。
 
 只识别不处理：越限的**处理**（拒绝 / 裁剪 / 提示）落在 service 层，
 识别层只透传事实，不拒绝、不截断。
 
-【注意】**同一环节的另外两步在 service 层编排段** —— 编排层的「第4层环节」
-= **规范化 → 判定 → 处置**：规范化（统一 2 位小数，口径在
-``services/shared/param_precision.py``）与处置（越限即拒本轮）都在编排层做
-⇒ **本模块只承担其中的「判定」**（只读不改值、只报不阻断）。
+本模块只承担「第4层环节」里的**判定**（只读不改值、只报不阻断）——
+规范化（统一 2 位小数，口径在 ``services/shared/param_precision.py``）
+与处置（越限即拒本轮）都在 service 层编排段做。
 
 字段名：**代码侧**业务字段名（与 ``ProcessParameterSchema`` 对齐）；
 与算法/工艺侧命名的对照见 :mod:`process.services.optimize_chain.consistent_params` 的模块 docstring。
@@ -91,9 +90,9 @@ class RangeViolation:
 #: 差值越限检查项：**差值**才是设备行程约束的对象，
 #: 单个位置不超行程并不代表位移不超行程。
 #:
-#: 【注意】**单参数超上限不在本表**（由 :func:`detect_over_limit_violations` 判）
+#: **单参数超上限不在本表**（由 :func:`detect_over_limit_violations` 判）
 #: —— 储料终止位置的单参数判定只在那里判一次 ⇒ 同一判据两处判会漂移。
-#: 【注意】**必填等级由算法契约层声明**（``algorithms/fuzzy/specs.py`` 的
+#: **必填等级由算法契约层声明**（``algorithms/fuzzy/specs.py`` 的
 #: ``OPTIMIZE_MACHINE_INFO_FIELDS``）⇒ 本层只管取值：字段缺失 ⇒ 该项不产出
 #: 限值 ⇒ 不报（正常调优链路上缺失会先被 ``OptimizeDataValidator`` 拦成 400）。
 RANGE_CHECKS: Tuple[Dict[str, object], ...] = (
@@ -173,11 +172,11 @@ def resolve_range_limits(machine_info: Dict[str, Any]) -> Dict[str, float]:
     ``limit_field`` 取机台上限）⇒ 检查项与限值表**天然一一对应**：将来新增
     一条检查项（声明自己的上限字段），不必改这里就自动生效。
 
-    【注意】**缺参照系即不检查**（不是「用默认值」）⇒ 机台没录该项上限时
+    **缺参照系即不检查**（不是「用默认值」）⇒ 机台没录该项上限时
     该项不产出限值 ⇒ :func:`detect_range_violations` 查不到限值 ⇒ 不报。
 
-    【注意】**限值形状**：本函数是 ``range_id`` → 限值，与 ``param_limits``
-    的「参数名 / 族」→ 限值**形状不同** ⇒ 不能互相喂。
+    **限值形状**：本函数是 ``range_id`` → 限值，与 ``param_limits``
+    的「参数名 / 组」→ 限值**形状不同** ⇒ 不能互相喂。
 
     Args:
         machine_info: 机器维度入参（键为 ORM 字段名，如 'max_injection_stroke'）。
@@ -206,19 +205,15 @@ def detect_over_limit_violations(
     与 :func:`detect_range_violations` 的区别：那边判**差值**（两个参数各自
     都不超限，但位移超限）；本函数判**单参数 vs 它自己的上限**。
 
-    【注意】**所有参数一视同仁**：位置参数（注射位置 / 计量位置 / 储料终止位置 /
-    VP 切换位置）与压力 / 速度参数**同构** —— 都是「设定工艺参数」，上限都是
-    「这台机器这个能力项最多能设到多少」⇒ 只判一条，不分两类。
-
-    【注意】**命名空间**：本模块全程**业务字段名**（参数与上限表同一命名空间）
+    **命名空间**：本模块全程**业务字段名**（参数与上限表同一命名空间）
     ⇒ 无需翻译，**算法名不进 service 层**。
 
-    【注意】**判据源单一**：直接复用 ``services/shared/param_limits.py`` 的识别函数 ⇒
+    **判据源单一**：直接复用 ``services/shared/param_limits.py`` 的识别函数 ⇒
     与越限识别层**同一份判据**，不会两处结论漂移。
 
     Args:
         params: 当前工艺参数（业务字段名 → 数值）。
-        machine_limits: 业务族前缀 / 整段业务参数名 → 机台可设定上限；
+        machine_limits: 业务组前缀 / 整段业务参数名 → 机台可设定上限；
             缺项即该参数不检查。
 
     Returns:
@@ -243,7 +238,7 @@ def detect_over_limit_violations(
 #: 窗口上下限**不在本模块内置** —— 那是材料 × 壁厚维度的经验值，
 #: 由调用方从工艺设定集 / 配置读出后传入 :func:`detect_window_violations`。
 #:
-#: 注：保压**速度**走「单参数 vs 设备上限」（HMI 值）⇒ 归
+#: 保压**速度**走「单参数 vs 设备上限」（HMI 值）⇒ 归
 #: ``services/shared/param_limits.py``，不在本清单内。
 WINDOW_CONSTRAINED_FIELDS: Tuple[str, ...] = (
     'inj_t',
@@ -482,13 +477,13 @@ def judge_param_validity(
     - ``machine_limits`` 缺省 ⇒ 不做**超可设定上限**检查；
     - **锚点自检**永远跑（参照系就是锚点关系本身，不需要外部数据）。
 
-    【注意】**数据不全 ⇒ 不臆造**：缺段数 / 缺端点量 ⇒ 相应项不报。
+    **数据不全 ⇒ 不臆造**：缺段数 / 缺端点量 ⇒ 相应项不报。
 
     Args:
         params: 待校验的工艺参数（业务字段名 → 数值）。
         limits: 限值表（``range_id`` → 限值）。
         windows: 窗口表（业务字段名 → ``(下限, 上限)``）。
-        machine_limits: 业务族前缀 / 整段业务参数名 → 机台可设定上限（**全量族表**，
+        machine_limits: 业务组前缀 / 整段业务参数名 → 机台可设定上限（**全量组表**，
             所有参数一视同仁；缺项即该参数不检查）。
 
     Returns:
@@ -506,19 +501,3 @@ def judge_param_validity(
             detect_over_limit_violations(params, machine_limits or {})
         ),
     )
-
-
-__all__ = [
-    'RANGE_CHECKS',
-    'WINDOW_CONSTRAINED_FIELDS',
-    'AnchorViolation',
-    'RangeViolation',
-    'WindowViolation',
-    'ParamCheckReport',
-    'detect_range_violations',
-    'detect_over_limit_violations',
-    'detect_window_violations',
-    'detect_anchor_violations',
-    'resolve_range_limits',
-    'judge_param_validity',
-]

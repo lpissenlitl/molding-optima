@@ -10,7 +10,7 @@ r"""``parameter_optimize.optimize_from_provided`` 成功路径护栏。
 策略：patch ``_call_algorithms`` 走通整条链路（不调真实算法 / 不查 DB）。
 
 【注意】L2 策略层（场景 / 名额）**本文件不测**（由 ``test_decide_adjustment_layer.py`` 覆盖）
-⇒ 桩成「策略清单为空」⇒ 匹配不到场景 ⇒ 不裁决，所有 in-baseline 推荐都能落地，
+⇒ 桩成「一条无约束的替身策略」⇒ 裁决照跑但不受场景约束，所有 in-baseline 推荐都能落地，
 本文件专注于验证**载荷结构**（覆盖 / 保留 / 丢弃 / suggestion 结构）。
 
 运行：
@@ -32,12 +32,24 @@ from extensions.exceptions import BizException  # noqa: E402
 from process.algorithms.base import AlgorithmRecommendation  # noqa: E402
 from process.services import parameter_optimize as _opt_mod  # noqa: E402
 from process.services.optimize_chain import decide_adjustment as _decide_adjustment_mod  # noqa: E402
+from process.services.optimize_chain.decide_adjustment import ScenarioStrategy  # noqa: E402
 
 BASELINE = {
     "inj_pres_1": 60.0,
     "inj_pres_2": 55.0,
     "brl_temp_3": 220.0,
 }
+
+# 「策略层不参与」的替身 —— **只在本文件用**
+# （无白名单 / 无禁入 / 无口径 / 不限名额 ⇒ 裁决照跑但不受场景约束）
+# 「不限名额」**显式写出** —— 场景名额的默认值是 1（漏填也安全），
+# 这里要的是「不约束」⇒ 必须自己写 ``max_items=None``。
+_NO_CONSTRAINT_STRATEGY = ScenarioStrategy(
+    scenario_code='no_scenario',
+    conditions=(),
+    max_items=None,
+    reason='策略层不参与',
+)
 FEEDBACK = {
     "defects": [{"keyword_id": 15, "keyword_name": "短射", "level": "high", "position": "DL1"}],
 }
@@ -99,7 +111,8 @@ def _optimize():
     with patch.object(
         _opt_mod, "_call_algorithms", return_value=_algorithm_result(),
     ), patch.object(
-        _decide_adjustment_mod, "sorted_scenario_strategies", return_value=(),
+        _decide_adjustment_mod, "sorted_scenario_strategies",
+        return_value=(_NO_CONSTRAINT_STRATEGY,),
     ), patch.object(
         _opt_mod, "_resolve_visible_libraries", return_value=[],
     ):

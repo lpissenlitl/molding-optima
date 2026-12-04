@@ -7,27 +7,19 @@
 Mamdani 的结论本身是模糊集，必须反模糊化才能拿到可执行的数值。
 零阶 T-S 的结论直接是数值（归一化加权平均），**不需要**本模块。
 
-**为什么单独成文件**（与隶属度函数分家）：
-- **推理阶段不同**：隶属度函数 = 模糊化（第 1 步），反模糊化 = 结论（最后 1 步），
-  两者之间还隔着蕴含与聚合两步（在 `models/nets.py` 内联实现）。
-- **输入范式不同**：隶属度函数是 `(标量/数组, 中心, 宽…)` → 隶属度 ∈ [0,1]；
-  反模糊化是 `(采样点序列, 隶属度序列)` → 实数。
-- **扩展节奏不同**：本模块是"去模糊化**方法**"族 —— `centroid` / `bisector` /
-  `mom` / `som` / `lom` **均已实现**，用哪个由工艺定；
-  【注意】**默认仍是 `centroid`**（`nets.py` 也显式传 `'centroid'`）⇒ 默认路径不改变任何现有输出。
+反模糊化**方法族**：`centroid` / `bisector` / `mom` / `som` / `lom`
+**均已实现**，用哪个由工艺定；**默认仍是 `centroid`**（`nets.py` 也显式传
+`'centroid'`）⇒ 默认路径不改变任何现有输出。
 """
 
 import numpy as np
 
 
-__all__ = ['centroid', 'bisector', 'mom', 'som', 'lom', 'defuzz',
-           'DEFUZZ_METHODS', 'UnsupportedDefuzzMode']
-
 
 class UnsupportedDefuzzMode(NotImplementedError, ValueError):
     """不支持的反模糊化模式。
 
-    【注意】同时继承 `NotImplementedError`（历史抛出类型，保持向后兼容）
+    同时继承 `NotImplementedError`（历史抛出类型，保持向后兼容）
     与 `ValueError`（模式名非法本质是取值错误）⇒ 两种 ``except`` 都能兜住。
     """
 

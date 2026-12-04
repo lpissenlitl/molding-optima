@@ -30,7 +30,7 @@ django.setup()
 from process.algorithms.base import AlgorithmRecommendation  # noqa: E402
 from process.algorithms.fuzzy.device_limits import (  # noqa: E402
     lookup_limit,
-    to_family_limits,
+    to_group_limits,
 )
 from process.algorithms.fuzzy.engine import FuzzyEngine  # noqa: E402
 from process.services.shared.param_limits import build_limits  # noqa: E402
@@ -62,21 +62,21 @@ def _rec(param_name, current, recommended, direction):
     )
 
 
-def _family_limits(machine_info):
+def _group_limits(machine_info):
     """机台可设定上限表：**service 取值 → 算法层翻译**（与生产链路同一口径）。
 
     service 层只出业务键区间表（``{'inj_pres': (0.0, 100.0)}``），
-    算法族（``IP`` / ``IL``）由算法层自己认 ⇒ 翻译在
-    ``algorithms/fuzzy/device_limits.to_family_limits``。
+    算法组（``IP`` / ``IL``）由算法层自己认 ⇒ 翻译在
+    ``algorithms/fuzzy/device_limits.to_group_limits``。
 
     【注意】**只有一张表**：位置参数与压力 / 速度参数同源同构。
     """
-    return to_family_limits(build_limits(machine_info))
+    return to_group_limits(build_limits(machine_info))
 
 
-def test_family_limits_maps_fields():
+def test_group_limits_maps_fields():
     """machine_info 的上限字段 → 算法参数前缀映射。"""
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     assert limits['IP'] == 100.0, limits      # 注射压力
     assert limits['IV'] == 80.0, limits       # 注射速度
@@ -87,16 +87,16 @@ def test_family_limits_maps_fields():
     assert limits['MBP'] == 15.0, limits      # 熔胶背压
 
 
-def test_family_limits_skips_missing():
+def test_group_limits_skips_missing():
     """设备没填上限 → 该参数无上限（不补默认值、不拦请求）。"""
-    limits = _family_limits({"drive_system": "全液压驱动"})
+    limits = _group_limits({"drive_system": "全液压驱动"})
 
     assert limits == {}, limits
 
 
 def test_lookup_limit_by_segment():
     """带段号的分段参数取到对应上限（段号不参与上限判定）。"""
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     assert lookup_limit('IP0', limits) == 100.0
     assert lookup_limit('IV3', limits) == 80.0
@@ -104,15 +104,15 @@ def test_lookup_limit_by_segment():
 
 def test_lookup_limit_ignores_whole_params():
     """整段参数（无数字后缀）没有设备上限，不参与裁剪。"""
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     # IPOS=注射位置、NT=喷嘴温度、MT=模温 —— 都不是分段参数
     assert lookup_limit('IPOS', limits) is None
     assert lookup_limit('NT', limits) is None
     assert lookup_limit('MT', limits) is None
-    # 【注意】**裸族前缀**（'IP'，不带段号）按「精确匹配」命中族键 ——
-    #   统一查表规则（精确 → 族前缀）消化了「整段名」与「族名」的差异。
-    #   真实参数名**不存在**这种形态（分段参数必带段号、整段参数不在族表里）
+    # 【注意】**裸组前缀**（'IP'，不带段号）按「精确匹配」命中组键 ——
+    #   统一查表规则（精确 → 组前缀）消化了「整段名」与「组名」的差异。
+    #   真实参数名**不存在**这种形态（分段参数必带段号、整段参数不在组表里）
     #   ⇒ 这条锁的是「统一规则的边界」，不是业务规则。
     assert lookup_limit('IP', limits) == 100.0
 
@@ -120,7 +120,7 @@ def test_lookup_limit_ignores_whole_params():
 def test_apply_machine_limits_clips_to_ceiling():
     """越限 ⇒ 封顶到设备上限。"""
     engine = FuzzyEngine()
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     rec = _rec('IP0', current=60.0, recommended=180.0, direction='increase')
     engine._apply_machine_limits([rec], limits)
@@ -139,7 +139,7 @@ def test_apply_machine_limits_clips_to_ceiling():
 def test_apply_machine_limits_refixes_direction_down():
     """当前值已超上限时，封顶后方向要改成 decrease（不能仍显示 increase）。"""
     engine = FuzzyEngine()
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     rec = _rec('IV0', current=110.0, recommended=106.3, direction='decrease')
     engine._apply_machine_limits([rec], limits)
@@ -151,7 +151,7 @@ def test_apply_machine_limits_refixes_direction_down():
 def test_apply_machine_limits_keeps_in_range():
     """未越限 ⇒ 值与方向都不动，也不留痕。"""
     engine = FuzzyEngine()
-    limits = _family_limits(MACHINE_INFO)
+    limits = _group_limits(MACHINE_INFO)
 
     rec = _rec('IP0', current=60.0, recommended=63.7, direction='increase')
     engine._apply_machine_limits([rec], limits)
@@ -175,8 +175,8 @@ def test_apply_machine_limits_without_limits():
 def main():
     """独立跑法（不依赖 pytest）：``python -m tests.test_fuzzy_engine_limits``。"""
     cases = [
-        test_family_limits_maps_fields,
-        test_family_limits_skips_missing,
+        test_group_limits_maps_fields,
+        test_group_limits_skips_missing,
         test_lookup_limit_by_segment,
         test_lookup_limit_ignores_whole_params,
         test_apply_machine_limits_clips_to_ceiling,

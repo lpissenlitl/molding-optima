@@ -43,6 +43,14 @@ data/
   而编排层零 ORM ⇒ 文件侧必须带上归属信息，两条来源才能给出**同一个**
   可见集合（否则同一条规则在两条路径下的可见性不同 —— 不报错，
   只是结果悄悄不同）。
+
+【注意】**可移植规则库不导出**：数据库侧的可移植规则库（``library_code='portable'``）
+  存的是**未绑段位**的规则串，而文件侧的可移植规则来自**产物**
+  （``data/portable/portable.json``）⇒ 两边是**同一批规则的两份存放**。
+  若把它导出去：库清单里会多一条 ``portable`` 档案，而文件来源在读取时
+  **还会合成一条**（``loader.portable_library_record``）⇒ 同码两条档案，
+  同一批规则被拆进两个库档（去重前条数变多，结果虽等价但已不是原来那条路径）。
+  ⇒ 导出时**整库跳过**（清单与规则文件都不写）。
 """
 
 import argparse
@@ -62,6 +70,12 @@ _BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(_HERE)))))
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
+
+# 【注意】**路径引导之后才能 import**：本脚本两种跑法都支持
+#   （直接跑脚本 / ``python -m``），直接跑时 ``backend`` 不在 ``sys.path`` 上。
+from process.algorithms.fuzzy.library.portable import (  # noqa: E402
+    PORTABLE_LIBRARY_CODE,
+)
 
 DEFAULT_OUT_DIR = os.path.join(_HERE, 'data')
 RULES_SUBDIR = 'rules'
@@ -96,11 +110,16 @@ def export_libraries() -> List[Dict[str, Any]]:
       （`add_rule_library` 只校验「同公司内不重复」）⇒ 同码多库是合法状态。
       只导第一条 ⇒ 别家的库在文件侧消失，两条来源的可见集合分叉
       （不报错，只是结果不同）。
+
+    【注意】**可移植规则库跳过**：文件侧的可移植规则库档案是**读取时合成**的
+      （`loader.portable_library_record`）⇒ 导出会变成同码两条档案。
     """
     from process.models.rules import RuleLibrary
 
     rows: List[Dict[str, Any]] = []
     for lib in RuleLibrary.objects.filter(is_deleted=False).order_by('id'):
+        if lib.library_code == PORTABLE_LIBRARY_CODE:
+            continue
         rows.append({
             'library_id': lib.id,
             'library_code': lib.library_code,

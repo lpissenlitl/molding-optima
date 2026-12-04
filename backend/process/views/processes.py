@@ -8,7 +8,7 @@
 | conditions    | 纯 condition                  | 数据级访问 |
 | parameters    | ProcessParameter               | 数据级 CRUD |
 | tunings       | 人工调机反馈                    | parameter 子资源 |
-| algorithms    | 算法触发                       | 独立触发器 |
+| algorithms    | 算法触发 + 缺陷位置契约        | 独立触发器 + 只读契约 |
 
 各段的设计原则与段间关系见对应段级块注释。
 rules / mining 段在 views/rules.py、views/mining.py。
@@ -26,11 +26,13 @@ from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND, ERROR_ACCE
 from process.models import ProcessParameter
 from process.schemas import (
     ProcessConditionAndParameterSchema,
+    ProcessArchiveFromTuningSchema,
     ProcessConditionWriteSchema,
     ProcessParameterListSchema,
     ProcessParameterTreeSchema,
     ProcessParameterUpdateSchema,
     ProcessRecordListSchema,
+    ProcessRecordParameterAppendSchema,
     ProcessRecordBatchDeleteSchema,
     ProcessInitializeFromMasterdataSchema,
     ProcessInitializeFromConditionSchema,
@@ -38,6 +40,7 @@ from process.schemas import (
     ProcessOptimizeFromConditionSchema,
     TuningRecordRequestSchema,
     TransplantRequestSchema,
+    TransplantSaveRequestSchema,
 )
 from process.services import (
     condition,
@@ -47,6 +50,7 @@ from process.services import (
     rule,
 )
 from process.services.parameter_initialize import ParameterInitializeService
+from process.services.optimize_chain.position_contract import build_position_contract
 from process.services.tuning import TuningService, is_round_sealed
 
 
@@ -73,6 +77,8 @@ class ProcessRecordListView(BaseView):
     - { condition }           : 骨架 (后续 PUT 补全)
     - { condition, parameter }: 完整 (condition + first parameter 原子)
     - { parameter } / {}      : 拒绝 (condition 必填)
+    - { condition, parent_parameter_id }: **另建工艺档案**
+      (以源版本为血缘源另起一条独立档案, parameter 不传则沿用源版本参数值)
     """
 
     @method_decorator(require_login)
@@ -89,6 +95,22 @@ class ProcessRecordListView(BaseView):
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessConditionAndParameterSchema))
     def post(self, request, cleaned_data):
+        """录入工艺记录。
+
+        两条建档路径 (同一端点，靠 parent_parameter_id 区分):
+        - 不传 parent_parameter_id：新建档案 (condition + 首条 parameter)
+        - 传   parent_parameter_id：基于该版本**另建**一条独立档案，
+          新档链首版本的 parent 指向源版本 (建档血缘可追)
+        """
+        parent_parameter_id = cleaned_data.get("parent_parameter_id")
+        if parent_parameter_id:
+            return condition.create_condition_from_version(
+                source_parameter_id=parent_parameter_id,
+                condition_data=cleaned_data["condition"],
+                parameter_data=cleaned_data.get("parameter"),
+                company_id=request.user.company_id,
+                organization_id=request.user.organization_id,
+            )
         return condition.create_condition(
             company_id=request.user.company_id,
             organization_id=request.user.organization_id,
@@ -163,6 +185,53 @@ class ProcessRecordParameterListView(BaseView):
     def get(self, request, condition_id):
         return condition.get_condition_with_parameter_list(
             condition_id, company_id=request.user.company_id
+        )
+
+
+class ProcessRecordParameterAppendView(BaseView):
+    """工艺档案端点 —— 基于某一版追加新版本 (档案的「基于此版本调整」)。
+
+    POST -- 追加新版本, 入参见 ProcessRecordParameterAppendSchema
+
+    业务:
+    - 基准版本必须是该档案下的某一版 (不允许跨档案追加)
+    - 新版本自动成为该档案的「当前使用版」，基准版降为历史版本 (只读不可改)
+    - 返回新版本信息 + 变更摘要 changed_fields (与基准版的数值字段 diff)
+    """
+
+    @method_decorator(require_login)
+    @method_decorator(validate_parameters(ProcessRecordParameterAppendSchema))
+    def post(self, request, condition_id, cleaned_data):
+        return condition.append_parameter_version(
+            condition_id=condition_id,
+            base_parameter_id=cleaned_data["base_parameter_id"],
+            parameter_data=cleaned_data["parameter"],
+            change_note=cleaned_data.get("change_note"),
+            param_source=cleaned_data.get("param_source", "manual_adjusted"),
+            company_id=request.user.company_id,
+        )
+
+
+class ProcessArchiveFromTuningView(BaseView):
+    """调机归档端点 —— 把某一轮调机结果归档为一条独立工艺档案。
+
+    POST -- 归档, 入参见 ProcessArchiveFromTuningSchema
+
+    业务:
+    - 源轮次必须已保存评价且评价为「合格」(后端强制, 档案只收合格工艺)
+    - 新档案 origin_type='tuning_archive', 首版参数沿用源轮次落库值, 血缘指向源版本
+    - 调机链路本身不受影响 (归档 = 另起一条独立档案, 不改原 condition)
+    """
+
+    @method_decorator(require_login)
+    @method_decorator(validate_parameters(ProcessArchiveFromTuningSchema))
+    def post(self, request, cleaned_data):
+        """归档某一轮调机结果为工艺档案条目。"""
+        return condition.archive_tuning_round_to_archive(
+            source_parameter_id=cleaned_data["source_parameter_id"],
+            condition_data=cleaned_data["condition"],
+            company_id=request.user.company_id,
+            organization_id=request.user.organization_id,
         )
 
 
@@ -314,7 +383,7 @@ class ParameterDetailView(BaseView):
 class ProcessParameterCloneRoundView(BaseView):
     """以某一轮为基线新建一轮。
 
-    已落库评价的轮次已归档、参数不可改写；但用户可以「回到某一轮重来」——
+    已落库评价的轮次已封存、参数不可改写；但用户可以「回到某一轮重来」——
     以源轮参数为起点，在同一 condition 下新建第 N+1 轮（parent 指向源轮），
     **源轮不被改写**。新轮未评价 ⇒ 参数可继续编辑。
     """
@@ -427,9 +496,14 @@ class TuningFeedbackView(BaseView):
 
 
 # ============================================================
-# 4. algorithms 段 -- 业务 = 算法触发
+# 4. algorithms 段 -- 业务 = 算法触发 + 调机输入契约
 # ============================================================
 # URL 前缀: /api/processes/algorithms/  无 URL 变量 (参数在 body)
+#
+# 段内两类端点:
+# - 触发器 (POST): 初始化 / 优化 / 移植, 参数在 body
+# - 只读契约 (GET): 位置契约 —— 调机反馈的取值契约, 不触发推理, 不写库
+#   位置组的定义与缺陷映射见 services/optimize_chain/position_contract.py
 #
 # 路由见 process/urls.py
 # ============================================================
@@ -516,9 +590,11 @@ class AlgorithmsOptimizeView(BaseView):
 
 
 class AlgorithmsTransplantView(BaseView):
-    """工艺移植端点 —— 把既有工艺参数换算到目标注塑机。
+    """工艺移植端点 —— 把既有工艺参数换算到目标注塑机（不落库）。
 
-    取源工艺参数的工艺设置与源机能力上限，按目标机器规格换算出一套新参数。
+    源工艺参数与目标机台规格均由后端查库取（前端只传 id）⇒ 规格字段名错一个
+    就静默算错的问题从源头消除。页面改过的源参数随 source_parameter 传入
+    ⇒ 换算按页面所见进行。越限只报不拒，越限项随响应返回。
     入参字段语义见 TransplantRequestSchema。
     """
 
@@ -527,5 +603,45 @@ class AlgorithmsTransplantView(BaseView):
     def post(self, request, cleaned_data):
         return parameter_transplant.transplant_process_parameter(
             source_parameter_id=cleaned_data["source_parameter_id"],
-            target_machine_spec=cleaned_data["target_machine_spec"],
+            target_machine_id=cleaned_data["target_machine_id"],
+            target_injection_index=cleaned_data.get("target_injection_index", 0),
+            company_id=request.user.company_id,
+            source_parameter=cleaned_data.get("source_parameter"),
         )
+
+
+class AlgorithmsTransplantSaveView(BaseView):
+    """工艺移植保存端点 —— 换算并落库为一条新工艺。
+
+    落库结果：新建工艺条件（origin_type='process_transplant'、status='draft'）
+    + 首轮工艺参数（param_source='process_transplant'）+ pending 试模记录。
+    模具 / 材料 / 射次沿用源工艺，注塑机与射台换成目标机台；
+    来源指针记在 process_context 里。
+    入参字段语义见 TransplantSaveRequestSchema。
+    """
+
+    @method_decorator(require_login)
+    @method_decorator(validate_parameters(TransplantSaveRequestSchema))
+    def post(self, request, cleaned_data):
+        return parameter_transplant.transplant_and_save(
+            source_parameter_id=cleaned_data["source_parameter_id"],
+            target_machine_id=cleaned_data["target_machine_id"],
+            target_injection_index=cleaned_data.get("target_injection_index", 0),
+            company_id=request.user.company_id,
+            organization_id=request.user.organization_id,
+            strict=cleaned_data.get("strict", False),
+            source_parameter=cleaned_data.get("source_parameter"),
+            target_parameter=cleaned_data.get("target_parameter"),
+        )
+
+
+class PositionContractView(BaseView):
+    """缺陷位置契约端点 —— 返回位置组定义与缺陷到位置组的映射。
+
+    GET -- 返回位置契约快照，结构见
+    process.services.optimize_chain.position_contract.build_position_contract。
+    """
+
+    @method_decorator(require_login)
+    def get(self, request):
+        return build_position_contract()

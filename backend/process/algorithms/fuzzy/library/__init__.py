@@ -21,8 +21,9 @@
 |---|---|---|
 | `contracts.py` | 对外契约（`RuleQueryContext` / `LibraryRecord` / `RuleRecord` / 协议） | 零 |
 | `semantics.py` | 规则语义判定的**唯一口径**（`RuleService`） | 零 |
+| `portable.py` | 可移植规则契约与段位铺开（可移植规则 ↔ 段级规则互转） | 零 |
 | `adapters.py` | 来源记录 → 内核契约的转换 | 零 |
-| `assembly.py` | **来源无关**的编排（选库 / 组装 / 去重 / 排序） | 零 |
+| `assembly.py` | **来源无关**的编排（选库 / 组装 / 去重 / 排序 / 可移植规则铺开） | 零 |
 | `provider.py` | 来源选择器（配置开关 + 延迟导入） | 延迟 |
 | `rules.py` / `keywords.py` | 数据库来源的**取数**（查询线） | 有 |
 | `repository.py` | 数据库来源的资源仓库 | 有 |

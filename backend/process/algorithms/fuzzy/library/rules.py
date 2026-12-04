@@ -31,14 +31,6 @@ from process.algorithms.fuzzy.library.semantics import RuleService
 from process.models.rules import RuleLibrary, RuleMethod
 
 
-__all__ = [
-    'RuleQueryService',
-    'RuleService',          # 兼容导出（实体在 library/semantics.py）
-    'RuleAdapter',          # 兼容导出（实体在 library/adapters.py）
-    'RuleRecordAdapter',
-    'LibraryRecordAdapter',
-]
-
 
 # --- RuleQueryService: 查询侧（只访问数据库，不含业务判断） ---
 

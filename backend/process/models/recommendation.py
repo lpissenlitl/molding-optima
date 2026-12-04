@@ -15,6 +15,8 @@ class Recommendation(BusinessBaseModel):
     - rule_miner: 规则挖掘学习
     - llm: 大语言模型
     - doe: 实验设计优化
+    - genetic: 遗传算法
+    - strategy: 调机策略（引擎零产出时，第2层场景自带候选带出的调整）
 
     设计说明：
     - 职责单一：只记录算法推荐内容，不存储训练样本
@@ -38,6 +40,7 @@ class Recommendation(BusinessBaseModel):
         ('llm', '大语言模型'),
         ('doe', '实验设计优化'),
         ('genetic', '遗传算法'),
+        ('strategy', '调机策略'),
     ]
     source_type = models.CharField(
         max_length=20,
@@ -69,6 +72,14 @@ class Recommendation(BusinessBaseModel):
     recommendations = models.JSONField(
         default=list,
         verbose_name="推荐方案列表",
+    )
+
+    # --- 落选说明（决策的另一半）---
+    # 本轮**没走**的那些调机场景及原因（场景码 ⇒ 原因）——
+    # 回答「为什么没走那条路」；与 recommendations 同源同轮次。
+    decision_notes = models.JSONField(
+        default=list,
+        verbose_name="落选说明",
     )
 
     # --- 采纳状态（训练标签）---

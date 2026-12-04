@@ -140,8 +140,3 @@ class TuningRecordCollector:
             source_ref=f'tuning_record:{record.id}',
         )
 
-
-__all__ = [
-    'TuningRecordCollector',
-    'SAMPLE_PREFIX',
-]

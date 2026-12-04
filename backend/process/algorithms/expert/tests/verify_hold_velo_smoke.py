@@ -34,7 +34,7 @@ sys.path.insert(0, BACKEND_ROOT)
 
 from process.algorithms.expert.initializer import ProcessInitializer  # noqa: E402
 from process.algorithms.expert.algorithm_engine import AlgorithmEngine  # noqa: E402
-from process.algorithms.expert.helpers import parse_material_family  # noqa: E402
+from process.algorithms.expert.helpers import get_thickness_bucket, parse_material_family  # noqa: E402
 
 PASS = '\033[92m'
 FAIL = '\033[91m'
@@ -104,7 +104,8 @@ def _run_and_capture_log(mold, material, machine=None, process_set=None):
     if machine is None:
         machine = _machine()
     if process_set is None:
-        process_set = {}
+        # 【保压时间开关】本脚本的守恒检验（v × t）需要真实保压时间 ⇒ 显式打开
+        process_set = {'with_holding': True}
 
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
@@ -187,7 +188,7 @@ def test_scenario_a_pet_cap_long_hold():
     init_dbg._engine = AlgorithmEngine(mold=mold, machine=_machine(), material=material, process_set={}, coeffs=coeffs)
     ch = coeffs.get('holding', {})
     fam_dbg = parse_material_family('PET')
-    bucket_dbg, _ = init_dbg.engine._get_thickness_bucket(5.0, coeffs.get('injection', {}))
+    bucket_dbg, _ = get_thickness_bucket(5.0, coeffs.get('injection', {}), None)
     fvr, lvl_dbg = init_dbg.engine._get_family_hold_velo_ratio(fam_dbg, ch)
     gfv_dbg = init_dbg.engine._get_gate_factor_for_hold_velo(bucket_dbg, ch)
     raw_dbg = 100 * fvr * gfv_dbg

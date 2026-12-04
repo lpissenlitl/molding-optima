@@ -115,7 +115,7 @@ MBP0   met_back_pres_1               5.0 6.16369649146612   0.041337  increase
 2. **复用生产适配器，口径零重复**
    `keywords` → `KeywordProfile` 走生产的 `RuleKeywordAdapter`（含 `step` 为空时
    `span/3` 的推导逻辑）；业务名 → 算法名的翻译**在引擎内部**做
-   （`fuzzy/engine.py` 的 `to_algo_params` / `to_family_limits`）。
+   （`fuzzy/engine.py` 的 `to_algo_params` / `to_group_limits`）。
    案例目录里**没有**第二份口径。
 
 3. **数据源可替换**
@@ -164,7 +164,7 @@ MBP0   met_back_pres_1               5.0 6.16369649146612   0.041337  increase
 
 - **选库口径 = 「未指定 ⇒ 全量模糊库」**：不按「产品类别 → 库编码」映射表选库
   （该映射表指向 `packaging` / `auto_parts` / `medical` 等 code，库里不存在
-  ⇒ 候选必然落空，只加载 `base` 通用库，9 个补充库共 1058 条规则（占 64%）
+  ⇒ 候选必然落空，只加载 `base` 通用库，补充库里的规则（占多数）
   从不参与推理）。未指定库时加载**全部模糊库**，「哪条规则适用于本产品」
   由规则自身的材料 / 产品标注判定（`matches_context` + `resolve_specificity`）。
   ⇒ 本案例上下文（PP / 汽车内饰件）下，9 个补充库中真正改变数值的只有

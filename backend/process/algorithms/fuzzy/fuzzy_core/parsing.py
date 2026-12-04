@@ -7,13 +7,15 @@
 - `is_param_name()`  判定名字是否是"工艺参数名"（唯一判定口径）
 - `is_numeric_value()` 判定结论值是否是数值（规则层与 filter 层唯一判定口径）
 
-为什么要统一口径：算法层与规则层都要按规则串反推"这条规则涉及哪些参数"、
+统一口径：算法层与规则层都要按规则串反推"这条规则涉及哪些参数"、
 按"结论形态"分流规则，两处各自解析会让 `X_add_2` / `X_adjust_提示语`
 的理解出现分叉。
 
 命名空间说明：
 - 规则库段号以 0-based 为主（IV0/MBP0/BT/...），与 RuleKeyword 的
   `IV0~IV5` / `PP0~PP4` 完全吻合，不要在这里做 0/1-based 转换。
+- 缺陷位置有两套命名：`POS_` 前缀是反馈端的位置编码，`DL` 前缀是存量规则里的
+  位置维度名；两者都不是工艺参数（见 `is_position_name`）。
 """
 
 from typing import Dict, List
@@ -124,15 +126,28 @@ def normalize_level_word(word: str) -> str:
 
 
 def is_position_name(name: str) -> bool:
-    """是否缺陷位置名（`DL` + 缺陷名 + 段号，如 `DLOVERSIZE1`）。"""
-    return bool(name) and name.upper().startswith('DL')
+    """是否缺陷位置名。
+
+    两套命名并存：
+
+    - ``POS_`` 前缀 —— **位置编码**（如 ``POS_FILL_3``），反馈端提交的独立位置标识；
+    - ``DL`` 前缀 —— **存量规则里的位置维度名**（如 ``DLOVERSIZE1``），规则编辑页
+      仍从位置词条里选取它。
+
+    两者都不是工艺参数 ⇒ 必须被排除在 ``is_param_name`` 之外：否则位置名会被当成
+    工艺参数进参数集合、进推荐结果的参数集，冒出非参数条目。
+    """
+    if not name:
+        return False
+    upper = name.upper()
+    return upper.startswith('POS_') or upper.startswith('DL')
 
 
 def is_param_name(name: str) -> bool:
     """是否是「工艺参数名」（不是缺陷名、不是缺陷位置名）。
 
     参数名集合的**唯一判定口径**：缺陷名（`DEFECT_CONST` 内）不参与论域，
-    缺陷位置名（`DL` 前缀）同理。
+    缺陷位置名（`POS_` / `DL` 前缀）同理。
     第 4 层 filter 按已拆解产物收参数名时也走本函数 ⇒ 口径永远一致。
     """
     if not name:
@@ -153,7 +168,7 @@ def is_numeric_value(value) -> bool:
     口径：去百分号 → 去**一个**前导负号 → 去一个小数点 → 必须是纯数字。
     ⇒ ``3.8`` / ``-5`` / ``30%`` 是数值；``low`` / ``None`` / ``''`` 不是。
 
-    【注意】两条边界：
+    两条边界：
 
     1. **只去一个负号** —— 用 ``lstrip('-')`` 会把 ``--5`` 削成 ``5``
        判为数值，于是数值层 ``float('--5')`` 抛 ValueError ⇒
@@ -185,9 +200,7 @@ def classify_conclusion_kind(solutions: List[Dict]) -> str:
     - 只要有一个结论的动作不是 add/reduce（adjust / popup）⇒ 'advisory'
     - 全是 add/reduce 时，至少一个结论值是数字 ⇒ 'numeric'，否则 'advisory'
 
-    【注意】**单一真相源**（与 `is_numeric_value` 同理）：规则层
-    （`library/rules.py::classify_conclusion_kind`）与第 4 层
-    （`fuzzy_core/rules_filter.py`）必须用这一份判定。两处各写一份时，
+    **单一真相源**（与 `is_numeric_value` 同理）：两处各写一份判定时，
     一处收紧、另一处放宽，就会让同一批规则分流到**不同的推理层**。
     """
     has_numeric = False
@@ -209,7 +222,7 @@ def parse_rule(rule_str: str) -> Dict[str, List[Dict[str, str]]]:
         {'preconditions': [...], 'solutions': [...]}
         每个元素是 `split_phase()` 的结果 dict，另附 ``'phase'`` = 原始词。
 
-    【注意】`phase`（原始词）不是冗余：弹窗结论的 `r_extra` 键、代数结论的等式串
+    `phase`（原始词）不是冗余：弹窗结论的 `r_extra` 键、代数结论的等式串
     都只能从原文取（`split_phase` 只给拆解后的字段，拆不回原文）。
     """
     preconditions: List[Dict[str, str]] = []
@@ -232,15 +245,3 @@ def parse_rule(rule_str: str) -> Dict[str, List[Dict[str, str]]]:
             solutions.append(info)
     return {'preconditions': preconditions, 'solutions': solutions}
 
-
-__all__ = [
-    'ALL_LEVEL_WORDS',
-    'classify_name',
-    'is_level_word',
-    'is_numeric_value',
-    'is_param_name',
-    'is_position_name',
-    'normalize_level_word',
-    'parse_rule',
-    'split_phase',
-]

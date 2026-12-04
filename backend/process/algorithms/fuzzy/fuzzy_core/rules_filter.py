@@ -48,8 +48,6 @@ from .parsing import (
 from .profiles import RuleProfile
 
 
-__all__ = ['AdviceItem', 'FilteredRules', 'build_rule_objects']
-
 
 # ============================================================================
 # 产物类型
@@ -157,7 +155,8 @@ def _collect_param_names(parsed: Dict[str, List[Dict]], into: Set[str]) -> None:
 def _collect_defect_names(parsed: Dict[str, List[Dict]], into: Set[str]) -> None:
     """把一条规则的**缺陷类**名字并进集合（与 `_collect_param_names` 互补）。
 
-    「缺陷类」= 缺陷名（SHORTSHOT / FLASH / …）+ 缺陷位置名（DLOVERSIZE1 / …）。
+    「缺陷类」= 缺陷名（SHORTSHOT / FLASH / …）+ 缺陷位置名（位置编码 `POS_FILL_3`
+    / 存量规则里的位置维度名 `DLOVERSIZE1`）。
     判定口径与 `parsing.is_param_name` **正好相反**：那边收"是参数"的，
     这边收"不是参数"的。
 

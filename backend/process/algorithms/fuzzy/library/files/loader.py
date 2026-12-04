@@ -12,10 +12,16 @@
 data/
 ├── libraries.json          规则库清单（每个库一条）
 ├── keywords.json           关键字元数据（论域 / 档位 / 步长）
-└── rules/
-    ├── base.json           按库分文件的规则条目
-    └── <库码>.json
+├── rules/
+│   ├── base.json           按库分文件的规则条目
+│   └── <库码>.json
+└── portable/
+    └── portable.json       可移植规则（未绑段位的兜底规则）
 ```
+
+【注意】**可移植规则库不在 ``libraries.json`` 里**：那份清单是导出产物
+（整份覆盖）⇒ 手写进去会被下次导出抹掉 ⇒ 可移植规则库在**读取时合成**
+（见 :meth:`FileLibraryLoader.portable_library_record`）。
 
 【注意】**取数口径与数据库来源逐条一致**（这是两条路径能对拍的前提）：
 
@@ -38,7 +44,13 @@ from process.algorithms.fuzzy.library.adapters import (
 )
 from process.algorithms.fuzzy.library.contracts import (
     LibraryIndex,
+    LibraryRecord,
     RuleRecord,
+)
+from process.algorithms.fuzzy.library.portable import (
+    PORTABLE_LIBRARY_CODE,
+    PORTABLE_LIBRARY_PRIORITY,
+    PortableRule,
 )
 
 
@@ -52,6 +64,15 @@ LIBRARIES_FILE = 'libraries.json'
 KEYWORDS_FILE = 'keywords.json'
 RULES_DIR = 'rules'
 SCHEMA_VERSION = 1
+
+# —— 可移植规则（未绑段位的规则的铺开产物）——————————————————————————————
+
+#: 可移植规则产物目录（与 ``rules/`` 平级 —— 两者不是一类东西）。
+PORTABLE_DIR = 'portable'
+#: 可移植规则产物文件。
+PORTABLE_FILE = 'portable.json'
+#: 可移植规则库的主键（虚拟值 —— 库清单里不存在的库，取一个不会撞号的）。
+PORTABLE_LIBRARY_ID = 9001
 
 
 class FileLibraryLoader:
@@ -91,6 +112,11 @@ class FileLibraryLoader:
         """按库分文件的规则目录。"""
         return self._root / RULES_DIR
 
+    @property
+    def portable_path(self) -> Path:
+        """可移植规则产物路径。"""
+        return self._root / PORTABLE_DIR / PORTABLE_FILE
+
     # —— 底层读取（带 mtime 缓存）——————————————————————————————
 
     def _read_json(self, path: Path) -> Any:
@@ -126,7 +152,42 @@ class FileLibraryLoader:
             records = index.setdefault(record.library_code, [])
             if record not in records:
                 records.append(record)
+        portable = self.portable_library_record()
+        if portable is not None:
+            records = index.setdefault(portable.library_code, [])
+            if portable not in records:
+                records.append(portable)
         return index
+
+    def portable_library_record(self) -> Optional[LibraryRecord]:
+        """可移植规则库档案 —— **有可移植规则产物才有这个库**。
+
+        【注意】**库清单是导出产物**（``libraries.json`` 由导出工具整份覆盖）
+          ⇒ 可移植规则库不能写进那份清单（会被下次导出抹掉）
+          ⇒ 在读取时**合成**。
+        """
+        if not self.portable_path.exists():
+            return None
+        return LibraryRecordAdapter.from_dict({
+            'library_code': PORTABLE_LIBRARY_CODE,
+            'library_name': '可移植规则库',
+            'library_type': 'fuzzy',
+            'priority': PORTABLE_LIBRARY_PRIORITY,
+            'is_active': True,
+            'library_id': PORTABLE_LIBRARY_ID,
+            'source_ref': 'PortableLibrary:%d' % PORTABLE_LIBRARY_ID,
+        })
+
+    def load_portable_rules(self) -> List[PortableRule]:
+        """读可移植规则产物 → 可移植规则列表。
+
+        产物不存在 ⇒ 空列表（等价于没有可移植规则库）。
+        """
+        if not self.portable_path.exists():
+            return []
+        data = self._read_json(self.portable_path)
+        return [PortableRule.from_dict(item)
+                for item in data.get('rules', [])]
 
     # —— 关键字 ————————————————————————————————————————————————
 
@@ -236,13 +297,3 @@ class FileLibraryLoader:
                 p.name for p in self.rules_dir.glob('*.json')
             ) if self.rules_dir.exists() else [],
         }
-
-
-__all__ = [
-    'FileLibraryLoader',
-    'DEFAULT_DATA_DIR',
-    'LIBRARIES_FILE',
-    'KEYWORDS_FILE',
-    'RULES_DIR',
-    'SCHEMA_VERSION',
-]

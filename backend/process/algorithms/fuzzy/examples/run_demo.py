@@ -119,7 +119,7 @@ def build_context(case):
     machine_info = case['context'].get('machine_info') or {}
     # 【注意】**只有一张表**：位置参数与压力 / 速度参数同构 ⇒ 全部参数走
     # 同一条判定路径（上限取自哪个设备字段，由 service 层配置决定）。
-    # 【注意】**传的是业务键区间表** ⇒ 「业务键 → 算法族」由引擎内部翻译。
+    # 【注意】**传的是业务键区间表** ⇒ 「业务键 → 算法组」由引擎内部翻译。
     ctx['param_limits'] = build_limits(machine_info)
     # 缺陷选取在调用方收敛一次（引擎只读结果，不再各自挑缺陷）
     from process.services.optimize_chain.defect_selection import select_defect

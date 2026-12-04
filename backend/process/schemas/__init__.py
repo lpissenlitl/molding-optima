@@ -62,7 +62,9 @@ from .optimization import (
 from .record import (
     ProcessRecordListSchema,
     ProcessConditionAndParameterSchema,
+    ProcessArchiveFromTuningSchema,
     ProcessConditionWriteSchema,
+    ProcessRecordParameterAppendSchema,
     ProcessRecordBatchDeleteSchema,
 )
 
@@ -75,6 +77,7 @@ from .tuning import (
 # ===== 工艺参数移植 =====
 from .transplant import (
     TransplantRequestSchema,
+    TransplantSaveRequestSchema,
 )
 
 
@@ -118,11 +121,14 @@ __all__ = [
     # 工艺记录（独立 records service 契约）
     "ProcessRecordListSchema",
     "ProcessConditionAndParameterSchema",
+    "ProcessArchiveFromTuningSchema",
     "ProcessConditionWriteSchema",
+    "ProcessRecordParameterAppendSchema",
     "ProcessRecordBatchDeleteSchema",
     # 调机动作 (人工调机反馈 + 批量删除)
     "TuningRecordRequestSchema",
     "TuningBatchDeleteSchema",
     # 工艺参数移植
     "TransplantRequestSchema",
+    "TransplantSaveRequestSchema",
 ]

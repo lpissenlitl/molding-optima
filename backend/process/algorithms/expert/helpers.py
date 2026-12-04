@@ -9,7 +9,7 @@
 """
 
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 # 从 macros 导入 PI 常量（避免重复定义）
 try:
@@ -120,6 +120,53 @@ def parse_material_family(abbreviation: str) -> str:
         if abbrev.startswith(family):
             return family
     return ''
+
+
+def get_thickness_bucket(
+    max_thickness: float,
+    c_inj: Dict[str, Any],
+    override: Optional[str] = None,
+) -> Tuple[str, str]:
+    """按壁厚分档（3 级兜底）。
+
+    优先级：
+    1. 第 1 级 - 材料级精确值（``override``）
+    2. 第 2 级 - 按 thickness_bucket_thresholds 计算（thin / medium / thick）
+    3. 第 3 级 - default_thickness_bucket（兜底）
+
+    物理依据：
+    - thin 桶（t ≤ 1.5mm）：薄壁冻结风险高，前缘冷却时间约束
+    - medium 桶（1.5 < t ≤ 3.0mm）：标准结构件，几何下限主导
+    - thick 桶（t > 3.0mm）：厚壁飞边下限约束，高剪切速率风险
+
+    Args:
+        max_thickness: 最大壁厚 [mm]
+        c_inj: injection 分组合并系数
+        override: 壁厚档精确值（无则 None）
+
+    Returns:
+        (bucket, level) 元组，bucket ∈ {'thin', 'medium', 'thick'}
+        level ∈ {'precise', 'bucket', 'default'}
+    """
+    # ====== 第 1 级：精确值 ======
+    if override is not None:
+        return override, 'precise'
+
+    # ====== 第 2 级：按 max_thickness 计算 ======
+    if max_thickness > 0:
+        thresholds = c_inj.get('thickness_bucket_thresholds', [1.5, 3.0])
+        thin_max = thresholds[0]
+        medium_max = thresholds[1] if len(thresholds) > 1 else float('inf')
+
+        if max_thickness <= thin_max:
+            return 'thin', 'bucket'
+        elif max_thickness <= medium_max:
+            return 'medium', 'bucket'
+        else:
+            return 'thick', 'bucket'
+
+    # ====== 第 3 级：默认值（兜底）======
+    return c_inj.get('default_thickness_bucket', 'medium'), 'default'
 
 
 # ========== 通用读取 ==========

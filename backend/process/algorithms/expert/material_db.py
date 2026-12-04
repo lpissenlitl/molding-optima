@@ -145,8 +145,3 @@ class MaterialDatabase:
         """检查材料族是否有默认参数（用于业务侧补充提示）。"""
         return bool(cls.get_defaults(abbreviation))
 
-
-__all__ = [
-    "MaterialDatabase",
-    "MATERIAL_DEFAULTS",
-]

@@ -12,7 +12,7 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Protocol, runtime_checkable
+from typing import Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
 from process.algorithms.fuzzy.fuzzy_core.profiles import KeywordProfile, RuleProfile
 
@@ -121,7 +121,7 @@ class RuleQueryContext:
     defect_level: 缺陷严重程度（low / medium / high）。档位写在规则串的第一个
         前件里（`IF SHORTSHOT_low AND ...`）—— 全部规则如此。
         None 表示不按档位过滤。
-    defect_position: 缺陷位置（`DL` + 缺陷名 + 段号）。本期不参与规则筛选，仅透传。
+    defect_position: 缺陷位置（位置组编码，如 'POS_FILL_3'）。本期不参与规则筛选，仅透传。
     polymer_abbreviation: 当前聚合物的缩写（如 'PE'）。None 或「通用」表示不指定
     product_category: 当前产品的类别名（精确路径，如 '酒瓶'）。None 或「通用」表示不指定
     rule_library_code: 用户指定的规则库编码。None = **全部模糊规则库** ——
@@ -132,6 +132,10 @@ class RuleQueryContext:
         取规则。可见性（系统库对所有租户公用、租户私库只对归属租户可见）
         由 service 层按租户归属判定，算法侧不持有租户概念。
         空清单 = 调用方未给定 ⇒ 走默认路径，只吃公共库。
+    segment_stages: 本轮**可铺开的段位**（算法组前缀 → 规则库侧段号元组）。
+        用于把可移植规则铺开成段级规则 —— 段号基准是**规则库侧**
+        （注射 / 保压 / 熔胶各段 0-based，料筒温度 1-based 同构）。
+        None = 本轮不铺开可移植规则（可移植规则库等价于不存在）。
     """
     defect_name: str
     defect_level: Optional[str] = None
@@ -140,6 +144,7 @@ class RuleQueryContext:
     product_category: Optional[str] = None
     rule_library_code: Optional[str] = None
     libraries: List[LibraryRecord] = field(default_factory=list)
+    segment_stages: Optional[Dict[str, Tuple[int, ...]]] = None
 
 
 # --- 契约 ---

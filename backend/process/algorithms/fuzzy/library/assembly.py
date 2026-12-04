@@ -15,7 +15,7 @@
 """
 
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Mapping, Optional, Sequence
 
 from process.algorithms.fuzzy.fuzzy_core.profiles import (
     KeywordProfile,
@@ -30,10 +30,15 @@ from process.algorithms.fuzzy.library.contracts import (
     RuleQueryContext,
     RuleRecord,
 )
+from process.algorithms.fuzzy.library.portable import PortableRule, expand
 from process.algorithms.fuzzy.library.semantics import RuleService
 
 
 logger = logging.getLogger(__name__)
+
+
+#: 可移植规则展开出的规则优先级 —— 与基础库规则同档（基础库规则恒为 1）。
+PORTABLE_RULE_PRIORITY = 1.0
 
 
 class RuleAssembler:
@@ -169,6 +174,54 @@ class RuleAssembler:
     # —— 组装 ————————————————————————————————————————————————
 
     @staticmethod
+    def expand_portable_rules(
+        portable_rules: List[PortableRule],
+        stages: Optional[Mapping[str, Sequence[int]]] = None,
+        defect_code: Optional[str] = None,
+    ) -> List[RuleRecord]:
+        """可移植规则 → 段级规则记录（**来源无关**，零 ORM）。
+
+        展开产物与库规则**同构**（都是 ``RuleRecord``）⇒ 直接进组装流程，
+        与库规则走同一套适用性判定 / 特异级 / 去重 / 排序
+        ⇒ **引擎与语义层零改动**。
+
+        【注意】**段号来自本轮段配置**：铺到本轮没有取值的段上，
+        该段前件取不到论域 ⇒ 前件不作门控 ⇒ 规则丢掉前提约束而恒触发。
+        段配置缺该组 ⇒ 该组不铺开（宁可不铺，不铺错）。
+
+        【注意】**展开规则与基础库里的段位规则逐字相同**：两者是**两套独立
+        规则**（可移植规则不是基础库的附属物），但业务内容恰好重叠 ⇒
+        同存时由组装层按业务内容去重合并（键 = 缺陷码 + 规则串）
+        ⇒ 不会把同一条建议算两遍；胜负由库优先级决定（可移植库更高）。
+
+        Args:
+            portable_rules: 可移植规则列表。
+            stages: 组前缀 → 本轮可铺开的段号（**规则库侧**编号）；
+                ``None`` ⇒ 不铺开（可移植规则库等价于不存在）。
+            defect_code: 只保留该缺陷的规则；``None`` ⇒ 全部保留。
+
+        Returns:
+            段级规则记录列表。
+        """
+        records: List[RuleRecord] = []
+        if stages is None:
+            return records
+        for rule in portable_rules:
+            if defect_code and rule.defect_code != defect_code:
+                continue
+            for expanded in expand(rule, stages):
+                records.append(RuleRecord(
+                    defect_code=rule.defect_code,
+                    rule_description=expanded.rule_description,
+                    priority=PORTABLE_RULE_PRIORITY,
+                    polymer_abbreviation=None,
+                    product_category=None,
+                    # 溯源指到**可移植规则**（而非库规则主键）⇒ 可归因到可移植规则
+                    source_ref='portable:%s' % rule.rule_id,
+                ))
+        return records
+
+    @staticmethod
     def assemble(
         libraries: List[LibraryRecord],
         context: RuleQueryContext,
@@ -299,5 +352,3 @@ class KeywordAssembler:
             valid.append(p)
         return valid
 
-
-__all__ = ['RuleAssembler', 'KeywordAssembler']

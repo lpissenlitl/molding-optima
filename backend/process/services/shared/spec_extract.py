@@ -219,7 +219,7 @@ def extract_mold_info(condition) -> Dict[str, Any]:
     gating = mold.gating_systems.first()
     cavity = gating.cavities.first() if gating is not None else None
     gate = cavity.gates.first() if cavity is not None else None
-    return extract_orm_fields(
+    mold_info = extract_orm_fields(
         source_orm_map={
             "Mold": mold,
             "GatingSystem": gating,
@@ -228,6 +228,14 @@ def extract_mold_info(condition) -> Dict[str, Any]:
         },
         spec_dict=OPTIMIZE_MOLD_INFO_FIELDS,
     )
+
+    # 流道重量缺值 ⇒ 回落到预估流道重量（与初始化侧同口径）
+    if "runner_weight" not in mold_info and gating is not None:
+        estimated = getattr(gating, "estimated_runner_weight", None)
+        if estimated is not None:
+            mold_info["runner_weight"] = estimated
+
+    return mold_info
 
 
 # =============================================================================

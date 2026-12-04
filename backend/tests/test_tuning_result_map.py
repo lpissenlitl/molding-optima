@@ -59,8 +59,11 @@ def test_record_tuning_round_writes_mapped_result():
                 defect_feedbacks=[{"keyword_name": "短射", "level": "high"}],
                 observations=[{"param_key": "actual_product_weight", "value": 85.0}],
                 tuning_result=tuning_result,
-                algorithm_recommendations=[],
-                source_type="fuzzy_rule",
+                suggestion=po._RoundSuggestion(
+                    items=[],
+                    source_type="fuzzy_rule",
+                    decision_notes=[],
+                ),
             )
         assert mrec.called, "记录本轮时应同时挂上算法推荐"
         assert fake_record.result == expected, (

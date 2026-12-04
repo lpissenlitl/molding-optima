@@ -27,7 +27,10 @@ from process.algorithms.fuzzy.library.contracts import (
     LibraryRecord,
     RuleQueryContext,
 )
-from process.algorithms.fuzzy.library.files.loader import FileLibraryLoader
+from process.algorithms.fuzzy.library.portable import PORTABLE_LIBRARY_CODE
+from process.algorithms.fuzzy.library.files.loader import (
+    FileLibraryLoader,
+)
 from process.algorithms.fuzzy.library.adapters import RuleKeywordAdapter
 
 
@@ -111,13 +114,34 @@ class FileResourceRepository:
         methods_by_library: Dict[int, List] = {}
         for lib in libraries:
             methods_by_library[lib.library_id] = (
-                self._loader.get_candidate_methods(
+                self._portable_rules(lib, context)
+                if lib.library_code == PORTABLE_LIBRARY_CODE
+                else self._loader.get_candidate_methods(
                     lib.library_code, context.defect_name,
                     library_id=lib.library_id,
                 )
             )
 
         return RuleAssembler.assemble(libraries, context, methods_by_library)
+
+    def _portable_rules(
+        self,
+        lib: LibraryRecord,
+        context: RuleQueryContext,
+    ) -> List:
+        """可移植规则库 → 按本轮段配置铺开的段级规则。
+
+        【注意】**展开逻辑在共用层**（``RuleAssembler.expand_portable_rules``）
+          ⇒ 将来数据库侧落了可移植规则表，走的是**同一份**实现，两条路径不会分叉。
+        """
+        portable_rules = self._loader.load_portable_rules()
+        if not portable_rules or not context.segment_stages:
+            return []
+        return RuleAssembler.expand_portable_rules(
+            portable_rules,
+            context.segment_stages,
+            defect_code=context.defect_name,
+        )
 
     # —— 组合：把 keyword 资源并进来 ——————————————————————————
 
@@ -133,6 +157,3 @@ class FileResourceRepository:
         rows = self._loader.get_keyword_rows(sorted(names))
         profiles = RuleKeywordAdapter.to_keyword_profiles(rows)
         return KeywordAssembler.filter_valid(profiles, self.SOURCE_LABEL)
-
-
-__all__ = ['FileResourceRepository']

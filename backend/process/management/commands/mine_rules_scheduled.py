@@ -11,7 +11,7 @@
     TuningRecord（DB） -> collect -> MiningSample（JSONL 语料）
         -> mine -> MiningRule（DB，pending 待审核）
 
-触发条件（攒够最小样本数再挖）与 cron 配置见 docs/mining-review-landing.md §6.5。
+触发条件：攒够最小样本数再挖。
 """
 
 from django.core.management.base import BaseCommand

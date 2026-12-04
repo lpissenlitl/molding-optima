@@ -20,6 +20,14 @@ class ProcessParameter(BusinessBaseModel):
     - seq_idx: 模次序号，同一 condition 内全局递增（存储形态是 list）。
       用于指认「第几模」，也可按模次定位 parameter
     - param_source: 标记参数来源（手动/AI/设备同步等）
+    - change_note: 人工写的调整说明，选填
+
+    工艺档案侧的版本关系：
+    - 同一 condition 下的多条 parameter 构成该档案的版本时间轴，每条都是合格工艺
+    - 链首（该 condition 下 seq_idx 最小的一条）的 parent_param 可跨 condition，
+      指向建档来源（调机结果 / 移植源 / 派生源档案）；非链首的 parent_param
+      指向同一 condition 的上一版
+    - 判据：parent_param 所属 condition 与自身相同即版本链，不同即建档血缘
     """
 
     process_condition = models.ForeignKey(
@@ -50,6 +58,7 @@ class ProcessParameter(BusinessBaseModel):
         ('equipment_sync', '设备同步'),
         ('template_copy', '模板复制'),
         ('ai_recommended', 'AI 推荐'),
+        ('process_transplant', '工艺移植'),
     ]
     param_source = models.CharField(
         max_length=20,
@@ -65,12 +74,25 @@ class ProcessParameter(BusinessBaseModel):
         null=True, blank=True,
         related_name="children",
         verbose_name="父版本",
+        help_text="""
+        上一版来源。
+        - 同一 condition 内：指向本档案的上一版（版本时间轴的上一节点）
+        - 链首（该 condition 下 seq_idx 最小的一条）：可跨 condition 指向建档来源
+          （调机结果 / 移植源 / 派生源档案），为空表示无外部源头
+        """,
     )
 
     seq_idx = models.IntegerField(
         null=True, blank=True,
         verbose_name="序列序号",
         default=0,
+    )
+
+    # --- 调整说明 ---
+    # 人工填写的版本变更说明，选填；变更摘要（哪些字段变了）由服务层与上一版实时比对，不落库。
+    change_note = models.TextField(
+        null=True, blank=True,
+        verbose_name="调整说明",
     )
 
     # --- 注射参数 (6段) ---

@@ -94,8 +94,11 @@ def test_record_tuning_round_clears_legacy_defects_on_qualified():
             defect_feedbacks=DEFECT,
             observations=OBS,
             tuning_result="qualified",
-            algorithm_recommendations=[],
-            source_type="fuzzy_rule",
+            suggestion=po._RoundSuggestion(
+                items=[],
+                source_type="fuzzy_rule",
+                decision_notes=[],
+            ),
         )
 
     assert fake_rec.result == "qualified", fake_rec.result
@@ -116,8 +119,11 @@ def test_record_tuning_round_writes_defects_on_other_results():
             defect_feedbacks=DEFECT,
             observations=OBS,
             tuning_result="unchanged",
-            algorithm_recommendations=[],
-            source_type="fuzzy_rule",
+            suggestion=po._RoundSuggestion(
+                items=[],
+                source_type="fuzzy_rule",
+                decision_notes=[],
+            ),
         )
 
     assert fake_rec2.defect_feedbacks == DEFECT, fake_rec2.defect_feedbacks

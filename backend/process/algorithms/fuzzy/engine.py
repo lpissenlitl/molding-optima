@@ -2,7 +2,7 @@
 
 基于模糊规则进行缺陷修正推荐。
 
-【注意】这里的"层"按**结论形态**划分（这条规则的结论能不能算出数值），
+这里的"层"按**结论形态**划分（这条规则的结论能不能算出数值），
    与规则库层级（base / 产品库 / specificity）**完全无关**：
 
 - 数值层 (NumTskRuleNet)   → 数值/百分比结论（``X_add_3.8`` / ``X_reduce_30%``）
@@ -13,7 +13,7 @@
 
 import logging
 from dataclasses import replace
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Mapping, Optional, Tuple
 
 from process.algorithms.base import (
     AlgorithmBase,
@@ -21,7 +21,7 @@ from process.algorithms.base import (
     AlgorithmRegistry,
     filter_unchanged,
 )
-# 【注意】**物理常量来自中立层**（`algorithms/common/material_physics.py`）：材料大类解析是
+# **物理常量来自中立层**（`algorithms/common/material_physics.py`）：材料大类解析是
 #    **物理事实**，不属于任何算法包的私有口径 ⇒ 与专家引擎共用同一份。
 from process.algorithms.common.material_physics import (
     DEFAULT_COOL_FACTOR,
@@ -56,18 +56,14 @@ from process.algorithms.fuzzy.fuzzy_core.rules_filter import (
     FilteredRules,
     build_rule_objects,
 )
-# 【注意】**设备上限的「查表 + 翻译」在本包**（`algorithms/fuzzy/device_limits.py`）：
-#    算法层做**查表**（`lookup_limit` / `param_family`）与**翻译**
-#    （`to_family_limits`：业务键区间表 → 算法族上界表）
-#    —— **不知道**参数有没有上下限、也不持有「哪个族配哪个字段」。
-#    **上限表的来源声明与取值都由 service 层负责、经 context 传入**
-#    ⇒ 算法层不碰 ORM 字段名（context 里是**业务键**区间表）。
 from .device_limits import (
     lookup_limit,
-    param_family,
-    to_family_limits,
+    param_group,
+    to_group_limits,
 )
 from .field_names import (
+    PREFIX_FIELD_ALIAS,
+    to_algo_name,
     to_algo_params,
     to_business_name,
 )
@@ -94,7 +90,7 @@ FIELD_SOURCE_GUESSED = 'guessed'
 # 说的是「**这个论域的边界最终从哪来**」，与 `FIELD_SOURCE_GUESSED`
 # （说的是「**关键字元数据**从哪来」）是两回事 ⇒ 两个字段**独立**填写。
 #
-# 【注意】**禁止静默兜底**：凡是没拿到权威源的参数，都必须落到下面这些
+# **禁止静默兜底**：凡是没拿到权威源的参数，都必须落到下面这些
 #    **明确的**标签上，并在诊断清单里可见 ⇒ 不允许「不知道论域从哪来，
 #    却看起来像个正常值」。
 DOMAIN_SOURCE_DEVICE = 'device'                  # 机台可设定上限（**所有参数一视同仁**）
@@ -126,10 +122,10 @@ def _product_limit_for(
 ) -> Optional[Tuple[float, float]]:
     """算法参数名 → 该参数的产品域论域边界（无权威源返回 None）。
 
-    【注意】**两级匹配**（时间类既有整段也有分段，与位置类同形）：
+    **两级匹配**（时间类既有整段也有分段，与位置类同形）：
     - 整段参数（``CT`` / ``IT`` / ``ID``）→ **精确匹配**；
-    - 分段参数（``PT0``~``PT4``）→ **族前缀匹配**
-      （族前缀由 :func:`specs.param_family` 的正则取 ⇒ 命名规则仍是单一真相源）。
+    - 分段参数（``PT0``~``PT4``）→ **组前缀匹配**
+      （组前缀由 :func:`specs.param_group` 的正则取 ⇒ 命名规则仍是单一真相源）。
 
     Args:
         param_name: 算法侧参数名（如 'CT' / 'PT0'）。
@@ -144,10 +140,52 @@ def _product_limit_for(
     bounds = product_limits.get(param_name)
     if bounds is not None:
         return bounds
-    family = param_family(param_name)
-    if family is None:
+    group = param_group(param_name)
+    if group is None:
         return None
-    return product_limits.get(family)
+    return product_limits.get(group)
+
+
+def _resolve_segment_stages(
+    raw_stages: Optional[Mapping[str, int]],
+    algo_params: Mapping[str, Any],
+) -> Dict[str, Tuple[int, ...]]:
+    """本轮段配置 → **规则库侧**段号（按算法组前缀）。
+
+    两步：
+
+    1. **命名空间翻译**：业务组名（``inj_spd``）→ 算法组前缀（``IV``），
+       段号由命名契约的偏移表平移（业务 1-based → 规则库 0-based）；
+       偏移**只用 ``to_algo_name`` 一处口径** ⇒ 不会两处分叉。
+    2. **只保留本轮有取值的段**：该段参数表里没值 ⇒ 该段前件取不到论域
+       ⇒ 前件不作门控 ⇒ 规则丢掉前提约束而**恒触发** ⇒ **宁可不铺**。
+
+    Args:
+        raw_stages: 业务组名 → 本轮可调段数（service 层按
+            「设备能力 ∩ 本轮设定」算出）。
+        algo_params: 本轮工艺参数（**算法命名空间**）。
+
+    Returns:
+        算法组前缀 → 规则库侧段号元组；该组无可铺段时不出现在结果里。
+    """
+    if not raw_stages:
+        return {}
+    stages: Dict[str, Tuple[int, ...]] = {}
+    for business_prefix, count in raw_stages.items():
+        if not count or count <= 0:
+            continue
+        algo_prefix = PREFIX_FIELD_ALIAS.get(business_prefix)
+        if not algo_prefix:
+            continue
+        segments = []
+        for index in range(1, count + 1):
+            algo_name = to_algo_name('%s_%d' % (business_prefix, index))
+            if not algo_name or algo_name not in algo_params:
+                continue
+            segments.append(int(algo_name[len(algo_prefix):]))
+        if segments:
+            stages[algo_prefix] = tuple(segments)
+    return stages
 
 
 class FuzzyEngine(AlgorithmBase):
@@ -173,26 +211,22 @@ class FuzzyEngine(AlgorithmBase):
                 这样 `import engine` 不会把 Django ORM 拖进来，
                 编排层可以在没有数据库环境时被 import 和调用。
 
-                【注意】**显式注入优先于配置**：传了实例就只用它，
+                **显式注入优先于配置**：传了实例就只用它，
                   忽略 `FUZZY_LIBRARY_SOURCE`。
         """
         self._repo = repository
-        # 【注意】诊断数据**不放实例属性** —— 本引擎是模块级单例（见文件末尾
+        # 诊断数据**不放实例属性** —— 本引擎是模块级单例（见文件末尾
         #    `AlgorithmRegistry.register`），放实例属性会让并发请求互相清空/串写
         #    （已实测复现：A 的条目被 B 覆盖）。生产路径走**每请求一个**的容器
         #    （`diagnostics.request_diagnostics()`），见 `diagnostics.py`。
         # 这个 `_last_diag` 是「最近一次请求的诊断」的槽位：请求结束后仍能读到
         # （诊断脚本 / 快照脚本依赖这个约定）。
-        # 【注意】并发下它会被别的请求覆盖 ⇒ 生产**不依赖**它（诊断已由
+        # 并发下它会被别的请求覆盖 ⇒ 生产**不依赖**它（诊断已由
         #    `request_diagnostics` 打成结构化日志）。
         self._last_diag = Diagnostic()
 
     def _get_repository(self) -> AlgorithmResourceRepository:
-        """取资源仓库契约（默认实现延迟导入）。
-
-        【注意】默认实现由 `library/provider.py::resolve_repository` 按配置选：
-          数据库来源（默认）或本地文件来源（`FUZZY_LIBRARY_SOURCE='file'`）。
-        """
+        """取资源仓库契约（默认实现延迟导入）。"""
         if self._repo is None:
             from process.algorithms.fuzzy.library.provider import resolve_repository
             self._repo = resolve_repository()
@@ -230,12 +264,11 @@ class FuzzyEngine(AlgorithmBase):
         Returns:
             List[AlgorithmRecommendation]
 
-        【注意】**出口已译成业务字段名**（``param_name`` = ORM 业务字段名）⇒
+        **出口已译成业务字段名**（``param_name`` = ORM 业务字段名）⇒
             算法名只存在于引擎内部，不外传给 service 层。
         """
-        # 诊断容器**每请求新建**：本引擎是模块级单例（见文件末尾
-        # `AlgorithmRegistry.register`），放实例属性会让并发请求互相清空/串写
-        # （已实测复现）。详见 `diagnostics.py`。
+        # 诊断容器**每请求新建**：并发隔离（单例引擎用实例属性存诊断会互相
+        # 清空/串写）。
         with request_diagnostics() as diag:
             try:
                 result = self._recommend(context)
@@ -245,8 +278,7 @@ class FuzzyEngine(AlgorithmBase):
                 logger.exception('[FuzzyEngine] 模糊推理异常，已降级为空推荐')
                 result = []
 
-        # 出口翻译：**算法字段名 → 业务字段名**（算法名不外传）
-        # 【注意】翻译放在**裁剪与诊断之后** ⇒ 引擎内部（裁剪查族表 / 诊断留痕）
+        # 出口翻译放在**裁剪与诊断之后** ⇒ 引擎内部（裁剪查组表 / 诊断留痕）
         #   继续用算法名，两个命名空间不混。
         for rec in result:
             rec.param_name = to_business_name(rec.param_name) or rec.param_name
@@ -269,20 +301,20 @@ class FuzzyEngine(AlgorithmBase):
         4) 并行推理 —— 数值层走 TSK，提示层走文本建议 / Mamdani（层间互不影响）
         5) 合并     —— 同参数聚合 + 跨层覆盖
 
-        【注意】**入参体检不在这里**：越限识别与拒绝是**入参校验** ⇒ 归 service 层
+        **入参体检不在这里**：越限识别与拒绝是**入参校验** ⇒ 归 service 层
         （``services/shared/param_limits.py``）⇒
         算法层只管「算出建议」，不判传进来的值合不合规。
         """
         # 设备上限表（**service 层解析好、经 context 传入**）—— 算法层不碰 ORM 字段名。
-        # 【注意】**只有一张表**：机台**可设定**上限（族 / 整段名 → 上限）⇒
+        # **只有一张表**：机台**可设定**上限（组 / 整段名 → 上限）⇒
         #   所有参数一视同仁（位置参数与压力 / 速度参数同构，差别只在
         #   「上限取自哪个设备字段」：实测行程 vs 可设定最大值）。
         #   这张表既作**判级论域上界**，也作**推荐值物理天花板**（裁剪）。
         #   缺表（机台没录 / 调用方没给）⇒ 空表 ⇒ 相关逻辑按「缺权威源」处理
         #   （回落经验域、不裁剪、不报错）。
-        # 【注意】**传入的是业务键区间表**（业务字段名 → 允许区间）⇒
-        #   「业务键 → 算法族」的翻译**在算法内部做**（算法名不外传）。
-        param_limits = to_family_limits(context.get('param_limits') or {})
+        # **传入的是业务键区间表**（业务字段名 → 允许区间）⇒
+        #   「业务键 → 算法组」的翻译**在算法内部做**（算法名不外传）。
+        param_limits = to_group_limits(context.get('param_limits') or {})
 
         # 1) 认缺陷 —— **选取已在 service 预处理层做完**（只做一次）
         #    （见 `services/optimize_chain/defect_selection.py::select_defect`）
@@ -304,6 +336,14 @@ class FuzzyEngine(AlgorithmBase):
         # context['polymer_info'] / context['mold_info'] 是子对象 dict
         # （字段名与 HTTP schema / service 接口对齐，避免命名割裂），这里只取算法关心的字段
         # （abbreviation / product_category），后续若算法需新字段直接从对应子对象取。
+        # 去掉空值字段：论域计算需要数值，None 会让隶属度函数直接抛错
+        # **翻译在算法内部做**：context 传的是**业务字段名**，
+        #   引擎内才译成算法字段名 ⇒ 算法名只存在于推理这一侧，不外传。
+        # 【注意】**译在拉规则之前**：段位配置要靠它判断“哪些段本轮有取值”。
+        process_parameter = to_algo_params({
+            k: v for k, v in (context.get('process_parameter') or {}).items()
+            if v is not None
+        })
         repo = self._get_repository()
         query_ctx = RuleQueryContext(
             defect_name=defect_name,
@@ -314,6 +354,10 @@ class FuzzyEngine(AlgorithmBase):
             rule_library_code=context.get('rule_library_code'),
             # 本轮可见的规则库（由 service 层按租户归属决定）
             libraries=context.get('libraries'),
+            # 本轮可铺开的段位（可移植规则铺开用）：**规则库侧**段号，
+            # 只含本轮参数表里**有取值**的段 ⇒ 铺到的段一定有论域可作门控。
+            segment_stages=_resolve_segment_stages(
+                context.get('segment_stages'), process_parameter),
         )
         try:
             all_rules = repo.get_rules(query_ctx)
@@ -337,16 +381,9 @@ class FuzzyEngine(AlgorithmBase):
                 '[FuzzyEngine] 跳过 %d 条不可推理规则（其余规则照常推理）: %s',
                 len(filtered.skipped), [s['reason'] for s in filtered.skipped][:5])
 
-        # 去掉空值字段：论域计算需要数值，None 会让隶属度函数直接抛错
-        # 【注意】**翻译在算法内部做**：context 传的是**业务字段名**，
-        #   引擎内才译成算法字段名 ⇒ 算法名只存在于推理这一侧，不外传。
-        process_parameter = to_algo_params({
-            k: v for k, v in (context.get('process_parameter') or {}).items()
-            if v is not None
-        })
-        # 【注意】编排层**不传** `iteration_trend` ⇒ 恒为 'unknown' ⇒ 系数恒 1.0。
-        #    该乘数策略已判定**业务上不成立**（历史趋势 ≠ 本次建议幅度），
-        #    故**刻意不启用**。
+        # （`process_parameter` 已在「拉规则」前译好 —— 段位配置要用它
+        #   判断哪些段本轮有取值。）
+        # 编排层**不传** `iteration_trend` ⇒ 系数恒 1.0。
         trend = context.get('iteration_trend', {}) or {}
         adjustment_factor = self._trend_to_factor(trend.get('trend', 'unknown'))
 
@@ -356,7 +393,7 @@ class FuzzyEngine(AlgorithmBase):
         #    缺失的必填字段在 service 层已被校验器拦（400），到这里不会有缺失。
         #    设备类论域上界 = **机台对每个参数的可设定上限**（权威源 = 设备维度）
         #    —— **一张表覆盖所有参数**（位置参数与压力 / 速度参数同构）。
-        #    【注意】位置类真实值域可达 27~716，远超规则库种子域（IL [0,150] / MEL [0,200]）
+        #    位置类真实值域可达 27~716，远超规则库种子域（IL [0,150] / MEL [0,200]）
         #    ⇒ 回落经验域时这组「充填量第一优先」的规则会失活。
         #    缺权威源（机台没录上限）⇒ 回落经验域，不报错、不阻塞。
         domain_limits = resolve_domain_limits(param_limits)
@@ -368,7 +405,7 @@ class FuzzyEngine(AlgorithmBase):
         #    产品类论域 = **制品级物理推导基准**（权威源 = 产品维度）：
         #    冷却时间 CT 的判级上界 = f(制品最大壁厚, 材料大类)
         #    —— 冷却时间 ∝ 壁厚²（Fourier 热扩散）⇒ 厚壁件要冷却更久。
-        #    【注意】这是**判级基准**、不是设备天花板：冷却时间没有机台可设上限
+        #    这是**判级基准**、不是设备天花板：冷却时间没有机台可设上限
         #    （机台 HMI 不提供）⇒ 与设备域语义不同、不可混用。
         #    缺权威源（型腔壁厚没录）⇒ 回落经验域，不报错、不阻塞。
         product_limits = resolve_product_limits(
@@ -463,7 +500,7 @@ class FuzzyEngine(AlgorithmBase):
         if not self._extract_defect_context(context):
             return False
 
-        # 【注意】**编排层不传 `iteration_trend`** ⇒ 该分支恒不触发（context 里没这个键）。
+        # **编排层不传 `iteration_trend`** ⇒ 该分支恒不触发（context 里没这个键）。
         #    启用前必须先解决「终态无推荐 ⇒ fail-fast 报『算法暂不可用』」的问题。
         trend = context.get('iteration_trend', {}) or {}
         if trend.get('trend') == 'final':
@@ -481,7 +518,7 @@ class FuzzyEngine(AlgorithmBase):
     # -----------------------------------------------------------------------
     # 诊断数据读取（兼容层）
     #
-    # 【注意】这两个属性是**读取入口**，不是数据存储位置 —— 真实存储在
+    # 这两个属性是**读取入口**，不是数据存储位置 —— 真实存储在
     #    **每请求一个**的诊断容器里（见 `diagnostics.py`）。
     #    生产代码要取诊断请用 `diagnostics.current_diagnostic()`。
     # -----------------------------------------------------------------------
@@ -519,9 +556,9 @@ class FuzzyEngine(AlgorithmBase):
         - `keyword_name`：英文缺陷码（SHORTSHOT / FLASH / ...），
           与 `RuleMethod.defect_code`、`RuleKeyword.keyword_name` 对齐
         - `level`：严重程度（low / medium / high），与规则前件的档位词一致
-        - `position`：缺陷位置（`DL` + 缺陷名 + 段号）
+        - `position`：缺陷位置（位置组编码，如 `POS_FILL_3` / `POS_PACK_2`）
 
-        【注意】**选取不在本引擎** —— 缺陷选取由 service 预处理层做**一次**
+        **选取不在本引擎** —— 缺陷选取由 service 预处理层做**一次**
            （`services/optimize_chain/defect_selection.py::select_defect`），
            结果写回 ``feedback``（``defects`` 只剩本轮处理的那条）；
            本方法**只读、不挑**。
@@ -542,7 +579,7 @@ class FuzzyEngine(AlgorithmBase):
     def _trend_to_factor(trend: str) -> float:
         """迭代趋势 → 调整系数。
 
-        【注意】**刻意未启用**：编排层不传 `iteration_trend`
+        **刻意未启用**：编排层不传 `iteration_trend`
         ⇒ 本函数实际恒返回 1.0。理由 —— 历史趋势反映的是
         **过去几轮整体走向**，拿它当**本次建议幅度**的全局乘数在业务上不成立
         （时间错配 / 手段错配 / 全局 vs 局部），且系数 0.5 / 1.2 无业务出处。
@@ -562,12 +599,8 @@ class FuzzyEngine(AlgorithmBase):
 
         契约规定仓库返回 `KeywordProfile`（见 `library/contracts.py`），
         但测试替身与 `backend/tests/` 离线脚本仍可能给裸 dict / 简易对象
-        —— 这里三种都收，**且非契约形态一律记 warning**（不静默降级）。
-
-        【注意】**为什么保留兜底而不是删分支**：删掉会让那些脚本当场崩
-        （`tests/fuzzy_kernel/_snapshot_core.py` 的仓库替身返回的就是裸 dict）。
-        ⇒ 保留兼容，但**留痕**：契约被违反时看得见，而不是安静地按默认值造档案
-        （默认值会把论域错成 0~1 ⇒ 规则永远匹配不上）。
+        —— 这里三种都收，**且非契约形态一律记 warning**（不静默降级）：
+        静默按默认值造档案会把论域错成 0~1 ⇒ 规则永远匹配不上。
         """
         if isinstance(item, KeywordProfile):
             return item
@@ -607,7 +640,7 @@ class FuzzyEngine(AlgorithmBase):
     ) -> List[KeywordProfile]:
         """按参数名批量拉论域元数据（缺失的走兜底分支）。
 
-        论域来源**按参数族分流**（四者语义不同，不可混用）：
+        论域来源**按参数组分流**（四者语义不同，不可混用）：
 
         - **设备类**（**所有参数一视同仁**：压力 / 速度 / 转速 / 位置类
           ``IL`` / ``ML`` / ``MEL`` / ``VPTL``）：判级论域整段换成
@@ -629,7 +662,7 @@ class FuzzyEngine(AlgorithmBase):
         缺权威源（设备上限 / 材料区间 / 制品壁厚缺失）⇒ **回落经验域**，
         不报错、不阻塞。
 
-        【注意】**B1-4：论域来源统一分支** —— 每个档案都会被打上
+        **论域来源统一分支** —— 每个档案都会被打上
         ``domain_source`` 标记（这个论域的边界**最终从哪来**）：
 
         - ``device`` —— 设备类：判级论域 = [0, 机台可设定上限]
@@ -655,7 +688,7 @@ class FuzzyEngine(AlgorithmBase):
             except Exception as e:
                 logger.warning('[FuzzyEngine] 加载 RuleKeyword 失败: %s', e)
 
-        # ---- 论域来源统一分支（B1-4）------------------------------------
+        # ---- 论域来源统一分支------------------------------------
         #    逐参数判定「这个论域最终从哪来」：三类权威源互斥、只取其一；
         #    拿不到权威源的统一落回**经验域**并标记来源 ⇒ 不再有「静默兜底」。
         resolved: List[KeywordProfile] = []
@@ -664,13 +697,13 @@ class FuzzyEngine(AlgorithmBase):
             source = DOMAIN_SOURCE_EXPERIENCE
 
             # (1) 设备类字段（**所有参数一视同仁**）：论域整段换成 [0, 机台可设定上限]
-            #     【注意】**H1 守卫**：当前设定值 > 该参数自己的上限 ⇒ **不替换**
+            #     **H1 守卫**：当前设定值 > 该参数自己的上限 ⇒ **不替换**
             #        （保留经验域）—— 拿一个装不下当前状态的上界当判级上界，
             #        当前状态会落到论域之外 ⇒ 档位方向整体算反。
-            #     【注意】**守卫判据对所有参数同源**：位置参数与压力 / 速度参数
+            #     **守卫判据对所有参数同源**：位置参数与压力 / 速度参数
             #        一律按「当前值 > 该参数自己的可设定上限」判 ⇒ 一条守卫、
             #        一个标签。
-            #     【注意】返回**新档案**，不修改传入对象（上限逐请求不同，
+            #     返回**新档案**，不修改传入对象（上限逐请求不同，
             #        就地改会污染共享/缓存的档案 ⇒ H2 跨请求污染）。
             before_device = kp
             kp, declared_limit, guarded = self._apply_declared_bound(
@@ -693,7 +726,7 @@ class FuzzyEngine(AlgorithmBase):
                 source = DOMAIN_SOURCE_DEVICE
 
             # (2) 温度类字段：论域替换成材料温度区间（权威源 = 材料）
-            # 【注意】返回**新档案**，不修改传入对象（材料区间逐请求不同，
+            # 返回**新档案**，不修改传入对象（材料区间逐请求不同，
             #    就地改会污染共享/缓存的档案 ⇒ H2 跨请求污染）。
             before_temperature = kp
             kp = self._apply_temperature_bound(kp, temperature_limits)
@@ -701,9 +734,9 @@ class FuzzyEngine(AlgorithmBase):
                 source = DOMAIN_SOURCE_MATERIAL
 
             # (3) 产品类字段：论域替换成 [0, 制品级物理推导基准]（权威源 = 产品）
-            # 【注意】返回**新档案**，不修改传入对象（壁厚 / 材料逐请求不同，
+            # 返回**新档案**，不修改传入对象（壁厚 / 材料逐请求不同，
             #    就地改会污染共享/缓存的档案 ⇒ H2 跨请求污染）。
-            # 【注意】**G7 守卫**：当前设定值 > 产品域上界 ⇒ **不替换**（保留经验域）：
+            # **G7 守卫**：当前设定值 > 产品域上界 ⇒ **不替换**（保留经验域）：
             #    产品域上界是「刚好冷却到位」的物理时间；若当前设定已比它更长，
             #    说明该件的壁厚 / 材料基准与实际不符 ⇒ 用经验域更安全。
             #    判据用严格「>」（相等时落在上界、判成最高档是物理正确的）。
@@ -729,7 +762,7 @@ class FuzzyEngine(AlgorithmBase):
                     '⇒ 保留经验论域（该件的壁厚/材料基准与实际不符）',
                     kp.keyword, current, product_max)
 
-            # 【注意】用 `replace` 产出新档案，而不是就地写字段：档案可能来自
+            # 用 `replace` 产出新档案，而不是就地写字段：档案可能来自
             #    仓库缓存 / 共享对象 ⇒ 就地写会跨请求串数据（H2）。
             resolved.append(replace(kp, domain_source=source))
         keyword_profiles = resolved
@@ -748,14 +781,14 @@ class FuzzyEngine(AlgorithmBase):
                 continue
             # 推测论域上界：优先用**设备实测值**（与权威论域同一口径）；
             # 没有对应的必填字段时退回「当前值 × 2」（当前值落在论域中档）。
-            # 【注意】必须给**正下限**：当前值为 0 时 `current * 2` = 0 ⇒ 论域退化成
+            # 必须给**正下限**：当前值为 0 时 `current * 2` = 0 ⇒ 论域退化成
             #    [0, 0]（σ=0 ⇒ 隶属度恒 0/nan）；当前值为负时区间倒挂 [0, 负数]。
             #    两种情况都会让该字段的门控失效（内核侧只告警，见 features.py）。
             #    只在「算出来的上界非正」时兜底 —— 正数路径逐位不变。
             max_val = current * 2
             if max_val <= 0.0:
                 max_val = 0.01
-            # 【注意】**论域来源**（不是元数据来源）：推测档案的论域边界可能取自
+            # **论域来源**（不是元数据来源）：推测档案的论域边界可能取自
             #    权威源（设备值 / 材料区间 / 制品基准）⇒ 照实标记。
             domain_source = DOMAIN_SOURCE_GUESSED
             # 设备类（**含位置类**）：机台可设定上限是权威源（比「当前值 × 2」
@@ -786,11 +819,11 @@ class FuzzyEngine(AlgorithmBase):
                 max_val=max_val,
                 step=max((max_val - min_val) / 3.0, 0.01),
                 # 标记这是【推测】出来的论域，不是 RuleKeyword 权威元数据
-                # 【注意】温度类的**论域边界**已取材料区间（权威），但**关键字元数据**
+                # 温度类的**论域边界**已取材料区间（权威），但**关键字元数据**
                 #    （档位数等）仍无权威来源 ⇒ 仍标 guessed，
                 #    让「字段体检」能如实报出「这个字段缺元数据」。
                 meta_source=FIELD_SOURCE_GUESSED,
-                # 【注意】与 `meta_source` **独立**：那个说「关键字元数据」的来源，
+                # 与 `meta_source` **独立**：那个说「关键字元数据」的来源，
                 #    这个说「论域边界」的来源。
                 domain_source=domain_source,
             ))
@@ -815,11 +848,11 @@ class FuzzyEngine(AlgorithmBase):
         - 经验下界（如 VPTL 的 30mm）是**档位语义**、不是物理下限 ⇒ 真实值低于
           它时（如 VPTL 13.92）判不出档，规则恒失活 ⇒ 不能拿它当下界。
 
-        【注意】**返回新档案，不修改传入对象**：上限**逐请求不同**（每台机不一样），
+        **返回新档案，不修改传入对象**：上限**逐请求不同**（每台机不一样），
         而 ``KeywordProfile`` 可能来自仓库缓存 / 共享对象 ⇒ 就地改会跨请求串数据
         （H2 跨请求污染）。
 
-        【注意】**守卫**：当前值 > 上限 ⇒ **回落经验论域**（视同缺权威源）——
+        **守卫**：当前值 > 上限 ⇒ **回落经验论域**（视同缺权威源）——
         拿一个装不下当前状态的上界当判级上界，当前状态会落到论域之外 ⇒ 档位
         方向整体算反。判据用严格「>」（相等时当前值恰在上界、判成最高档是物理
         正确的）。**守卫判据对所有参数同源**：位置参数与压力 / 速度参数一律按
@@ -827,7 +860,7 @@ class FuzzyEngine(AlgorithmBase):
 
         Args:
             profile: 权威论域档案（**不修改**）。
-            limits: {算法参数族前缀 / 整段参数名: 可设定上限}。
+            limits: {算法参数组前缀 / 整段参数名: 可设定上限}。
             current_value: 该参数的当前设定值（``None`` = 没有值 ⇒ 不判守卫）。
 
         Returns:
@@ -890,12 +923,11 @@ class FuzzyEngine(AlgorithmBase):
         2. **整段替换**而不是裁剪（材料窗口就是该场景的合理工艺区间）；
         3. **返回新档案**，不改传入对象。
 
-        【注意】**为什么必须返回新档案（而不是就地改）**：
-           材料区间**逐请求不同**（每台机跑的材料不一样），而 `KeywordProfile`
-           可能来自仓库缓存 / 共享对象 ⇒ 就地改会把 A 材料的区间泄漏到
-           B 材料的请求里（这正是 H2「跨请求污染」那类隐患）。
+        **返回新档案，不修改传入对象**：材料区间**逐请求不同**（每台机跑的
+           材料不一样），而 `KeywordProfile` 可能来自仓库缓存 / 共享对象 ⇒
+           就地改会把 A 材料的区间泄漏到 B 材料的请求里（H2 跨请求污染）。
 
-        【注意】**为什么不需要「当前值越界守卫」**（设备那套 H1 有，这里没有）：
+        **不需要「当前值越界守卫」**（设备那套 H1 有，这里没有）：
            温度是**双边窗口** —— 当前值低于材料下限，判「低」档的**方向是对的**
            （确实该升温）；只有设备上限那套才会出现「上限 ≤ 当前值 ⇒ 域整个
            落在当前值下方 ⇒ 方向算反」的问题。
@@ -904,7 +936,7 @@ class FuzzyEngine(AlgorithmBase):
             profile: 权威论域档案（**不修改**）
             temperature_limits: {算法参数名: (下界, 上界)}
                 （见 :func:`specs.resolve_temperature_limits`；键是**精确参数名**，
-                不做族前缀匹配 —— 温度类只有整段参数，不存在分段同族歧义）
+                不做组前缀匹配 —— 温度类只有整段参数，不存在分段同组歧义）
 
         Returns:
             换过论域的新档案；该参数不是温度类 / 没有权威源时**原样返回**
@@ -970,7 +1002,7 @@ class FuzzyEngine(AlgorithmBase):
 
         与 :meth:`_apply_declared_bound` 同形（四处一致）：
 
-        1. **匹配方式**：两级匹配（精确 + 族前缀），见 :func:`_product_limit_for`；
+        1. **匹配方式**：两级匹配（精确 + 组前缀），见 :func:`_product_limit_for`；
         2. **返回新档案**（不改传入对象）：壁厚 / 材料**逐请求不同**，
            就地改会污染共享/缓存的档案（同 `_apply_temperature_bound` 的理由）；
         3. **权威源可缺**：型腔壁厚没录入 ⇒ 回落经验论域，不报错、不阻塞；
@@ -978,7 +1010,7 @@ class FuzzyEngine(AlgorithmBase):
            [0,120] 的 0 只是档位起点）、不是物理下限 ⇒ 冷却时间 0 有物理意义
            （等于不冷却）。
 
-        【注意】**G7 守卫：当前值 > 产品域上界 ⇒ 回落经验论域**：
+        **G7 守卫：当前值 > 产品域上界 ⇒ 回落经验论域**：
           产品域上界是「刚好冷却到位」的物理时间；若当前设定已比它更长，
           说明该件的壁厚 / 材料基准与实际不符 ⇒ 用经验域更安全。
           判据用严格「>」（相等时落在上界、判成最高档是**物理正确**的，
@@ -1088,12 +1120,6 @@ class FuzzyEngine(AlgorithmBase):
                         论域（lvl=3；当前值非正时兜底为 [0, 0.01]）
         - ``unknown``  ：既无权威元数据也无当前值 ⇒ 规则少了一个门控条件，激活度偏高
 
-        【注意】**设备类字段的论域会整段换成 [0, 机台可设定上限]**（见
-        :func:`_load_keyword_profiles`；当前设定值超出该上限时除外 ——
-        H1 守卫保留经验域）；**温度类字段的论域会被整体替换成
-        材料温度区间**；**产品类字段的论域会被整体替换成 [0, 制品级
-        物理推导基准]**；其余字段保持 RuleKeyword 默认域。
-
         为什么要体检：字段缺元数据时，``nets.py`` 会【静默跳过】它（只有 debug 级
         日志），于是规则少了一个门控条件却无人知晓。现在把它提升到 warning 级。
 
@@ -1122,7 +1148,7 @@ class FuzzyEngine(AlgorithmBase):
             'unknown': sorted(n for n in param_names if n not in known),
         }
 
-        # ---- B1-4：论域来源矩阵（兜底参数清单 = 补权威源的施工单）-------
+        # ---- 论域来源矩阵（兜底参数清单 = 补权威源的施工单）-------
         #    「靠经验域兜底」= 论域边界来自 RuleKeyword 经验域（**无权威源**）
         #    或权威源被守卫拒绝（kept_experience_domain）⇒ 两种都算
         #    「没拿到可用的权威源」，都进清单。
@@ -1137,7 +1163,7 @@ class FuzzyEngine(AlgorithmBase):
             if kp.domain_source in (DOMAIN_SOURCE_EXPERIENCE,
                                     DOMAIN_SOURCE_KEPT_EXPERIENCE))
         # 时间类**显式**回落经验域 ⇒ 单列出来（产品维度接入的输入清单）
-        # 【注意】CT 已接产品域 ⇒ 它的 domain_source 是 'product' ⇒ **天然不在此清单**；
+        # CT 已接产品域 ⇒ 它的 domain_source 是 'product' ⇒ **天然不在此清单**；
         #    清单里剩下的就是「还没拿到权威源」的时间类（PT / IT / ID）。
         time_domain_params = sorted(
             kp.keyword for kp in keyword_profiles
@@ -1162,8 +1188,6 @@ class FuzzyEngine(AlgorithmBase):
                 '[FuzzyEngine][%s] %d 个参数靠经验域兜底（无权威源，待补）: %s',
                 layer, len(fallback_params), fallback_params)
         if time_domain_params:
-            # 【注意】CT 已接产品域（见下一条日志），这里剩下的是**尚无权威源**的时间类
-            #    （PT / IT / ID）。
             logger.info(
                 '[FuzzyEngine][%s] %d 个时间类参数回落经验域'
                 '（尚无制品级/权威源基准）: %s',
@@ -1173,7 +1197,7 @@ class FuzzyEngine(AlgorithmBase):
                 '[FuzzyEngine][%s] %d 个参数已接产品域（制品级物理推导基准）: %s',
                 layer, len(product_domain_params), product_domain_params)
 
-        # 【注意】**合并进已有条目**（不新增 field_reports 条目）：既有断言
+        # **合并进已有条目**（不新增 field_reports 条目）：既有断言
         #    「两次 `_build_field_context` ⇒ `_field_reports` 恰好 2 条」依赖
         #    条目数不变 ⇒ 来源矩阵作为**附加键**挂在同一条目上。
         #    黄金快照只记 `_diagnostics`（规则级），不含 field_reports ⇒ 零影响。
@@ -1231,14 +1255,14 @@ class FuzzyEngine(AlgorithmBase):
         而不是非此即彼的硬开关。
 
         缺陷位置（``position``）同理：位置精确到段号本身就是强匹配信号，
-        且规则库里 DL 前件的档位**恒为 high**（实测 20 条 100% 一致）
+        且规则库里 DL 前件的档位**恒为 high**（实测一致）
         ⇒ 取 high 档中心。
 
-        【注意】返回值只喂给推理网络，**绝不能混进 `process_parameter`** ——
+        返回值只喂给推理网络，**绝不能混进 `process_parameter`** ——
         后者会被 `to_recommendations` 当作「当前参数集合」，混进缺陷名会在
         推荐结果里冒出 SHORTSHOT 这种非参数条目。
 
-        【注意】反馈里没有值的维度**不产出数值**（例如用户没填缺陷位置）⇒
+        反馈里没有值的维度**不产出数值**（例如用户没填缺陷位置）⇒
         对应维度不会被建论域 ⇒ 其前件不作为门控。
         """
         inputs: Dict[str, float] = {}
@@ -1250,11 +1274,10 @@ class FuzzyEngine(AlgorithmBase):
         if defect_name and level:
             kp = defect_profiles.get(defect_name)
             if kp is not None:
-                # 【注意】档位词可能在**当前等级数下无法解析**（5/7 档独有词、
+                # 档位词可能在**当前等级数下无法解析**（5/7 档独有词、
                 #    编号轨越界词）⇒ 直接送进来会让**整个缺陷维度掉出
                 #    推理网络**（静默失活：不报错、结果合理、就是少了
                 #    缺陷相关建议）⇒ 先降级到语义最近的合法档位。
-                #    详见 docs/defect-level-downgrade-plan.md
                 word, downgraded = downgrade_level_word(kp.lvl, level)
                 if downgraded:
                     self._report_level_downgrade(
@@ -1264,6 +1287,10 @@ class FuzzyEngine(AlgorithmBase):
                 if value is not None:
                     inputs[defect_name] = value
 
+        # 缺陷位置：作为推理网络的**独立输入维度**，但只有当它的值与**规则里
+        # 出现过的位置维度名**一致时才有门控效果（`defect_profiles` 来自规则）。
+        # 反馈端提交的位置编码（`POS_*`）目前无规则引用 ⇒ 查不到 profile ⇒
+        # 不进网络（位置暂不参与推理，位置参与决策属后续范围）。
         position = defect_ctx.get('position')
         if position:
             kp = defect_profiles.get(position)
@@ -1283,7 +1310,7 @@ class FuzzyEngine(AlgorithmBase):
     ) -> None:
         """档位词降级留痕（**幂等**）。
 
-        【注意】**幂等是必需的**：`_build_defect_inputs` 在一次 `recommend()` 内
+        **幂等是必需的**：`_build_defect_inputs` 在一次 `recommend()` 内
         会被调用 **2 次**（`_infer_numeric_layer` 与 `_dedupe_advice_items`
         各一次）⇒ 直接 append 会产生重复记录。
         ⇒ 按 `(guard, param, origin_level)` 查重，同一次请求只留 1 条。
@@ -1374,12 +1401,12 @@ class FuzzyEngine(AlgorithmBase):
             for param, value in adjustments.items():
                 out.append(RuleAdjustment(
                     param_name=param,
-                    # 【注意】activation 是**组内占比**（同参数组内各规则占比之和 = 1）
+                    # activation 是**组内占比**（同参数组内各规则占比之和 = 1）
                     #    ⇒ 这里乘出来的是“该规则在它所属参数组里的贡献份额”，
                     #    聚合层裸累加 = 组内加权平均。
                     delta=float(value) * float(activation),
                     activation=float(activation),
-                    # 【注意】raw_activation 是**原始激活度**（前件隶属度之积），
+                    # raw_activation 是**原始激活度**（前件隶属度之积），
                     #    不含 priority / specificity 乘数 ⇒ 置信度用它。
                     raw_activation=float(raw_activation),
                     layer='numeric',
@@ -1418,7 +1445,7 @@ class FuzzyEngine(AlgorithmBase):
         out: List[RuleAdjustment] = []
 
         # 1) 检查/弹窗类 → 文本建议
-        #    【注意】先按缺陷程度去重（规则库里同一句检查提示按档位各写了一遍）
+        #    先按缺陷程度去重（规则库里同一句检查提示按档位各写了一遍）
         advice_items = self._dedupe_advice_items(
             filtered.advice_items, defect_ctx, filtered.defect_param_names)
         for item in advice_items:
@@ -1443,7 +1470,7 @@ class FuzzyEngine(AlgorithmBase):
 
         try:
             net = FuzzyRuleNet(mamdani_rules, keyword_profiles)
-            # 【注意】传副本：内核不得改调用方的参数字典（口径同数值层）
+            # 传副本：内核不得改调用方的参数字典（口径同数值层）
             results = net.predict(dict(process_parameter), top_k=len(mamdani_rules))
         except Exception as e:
             logger.exception('[FuzzyEngine] FuzzyRuleNet 推理失败: %s', e)
@@ -1485,7 +1512,7 @@ class FuzzyEngine(AlgorithmBase):
         **不同**检查项（「检查锁模力」+「检查模温」）是两条独立建议，都该保留。
 
         选谁：按缺陷维 μ（高斯隶属度）取最大者。
-        【注意】**不是按档位字符串精确匹配**：规则库只写 low/medium/high 三档，
+        **不是按档位字符串精确匹配**：规则库只写 low/medium/high 三档，
         而档位词表仍保留 5/7 档的独有词（macros.LEVEL_WORDS_BY_LVL）
         ⇒ 精确匹配会在传入「极轻微 / 极严重」这类 5 档词时把提示**全部切光**
         （同一理由见 ``library/semantics.py::match_defect_name``）。
@@ -1529,7 +1556,7 @@ class FuzzyEngine(AlgorithmBase):
     ) -> float:
         """一条检查建议在缺陷维上的隶属度。
 
-        【注意】**解析不出时返回 1.0**（视为「最匹配」）—— 宁可不去重，
+        **解析不出时返回 1.0**（视为「最匹配」）—— 宁可不去重，
         也不要把本该保留的检查项删掉（退化行为 = 改造前的样子）。
 
         规则串的第一个前件是缺陷名（规则库约定，1646 条实测 100% 一致）。

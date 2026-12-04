@@ -7,7 +7,7 @@ r"""判级论域 = **[0, 机台对每个参数的可设定上限]**（所有参�
      声明的那台机器的**能力项**（``max_set_injection_pressure`` /
      ``max_injection_stroke`` / …）。
      匹配是**两级**：整段参数（`MEL`/`VPTL`）走精确匹配，分段参数
-     （`IL0`~`IL5` / `ML0`~`ML3`）走族前缀匹配 —— `param_family()` 的
+     （`IL0`~`IL5` / `ML0`~`ML3`）走组前缀匹配 —— `param_group()` 的
      `^([A-Za-z]+)(\d+)$` 正则取不到整段参数 ⇒ 必须另立名单。
 
   2. **数值锚点 —— 判级区间是 [0, 上限]**
@@ -47,7 +47,7 @@ from process.algorithms.fuzzy.fuzzy_core.profiles import (  # noqa: E402
 from process.algorithms.fuzzy.specs import (  # noqa: E402
     OPTIMIZE_MACHINE_INFO_FIELDS,
 )
-from process.algorithms.fuzzy.device_limits import to_family_limits  # noqa: E402
+from process.algorithms.fuzzy.device_limits import to_group_limits  # noqa: E402
 from process.services.shared.param_limits import (  # noqa: E402
     LIMIT_SOURCES,
     build_limits,
@@ -56,10 +56,10 @@ from process.services.shared.param_limits import (  # noqa: E402
 
 def test_declared_domain_authority_and_matching():
     """【业务口径】权威源 = service 层声明的能力项；两级匹配；不误伤无关参数。"""
-    limits = to_family_limits(build_limits({'max_injection_stroke': 200.0}))
+    limits = to_group_limits(build_limits({'max_injection_stroke': 200.0}))
 
     # 权威源声明在 **service 层**（业务键 → 上限来源字段）⇒
-    # 算法层不持有上限来源声明，也不自己判「哪些族是位置类」。
+    # 算法层不持有上限来源声明，也不自己判「哪些组是位置类」。
     stroke_sources = {
         key: spec.high for key, spec in LIMIT_SOURCES.items()
         if spec.high == 'max_injection_stroke'
@@ -67,17 +67,17 @@ def test_declared_domain_authority_and_matching():
     assert set(stroke_sources) == {'inj_pos', 'met_pos', 'met_end_pos', 'vps_pos'}, \
         stroke_sources
     assert set(stroke_sources.values()) == {'max_injection_stroke'}, stroke_sources
-    # 翻译后的族表：4 个族，同指最大注射行程
+    # 翻译后的组表：4 个组，同指最大注射行程
     assert set(limits) == {'IL', 'ML', 'MEL', 'VPTL'}, limits
     assert limits == {'IL': 200.0, 'ML': 200.0, 'MEL': 200.0, 'VPTL': 200.0}, \
         limits
 
-    # 两级匹配：整段精确 / 分段族前缀
+    # 两级匹配：整段精确 / 分段组前缀
     assert lookup_limit('MEL', limits) == 200.0
     assert lookup_limit('VPTL', limits) == 200.0
     assert lookup_limit('IL0', limits) == 200.0
     assert lookup_limit('ML3', limits) == 200.0
-    # 无关参数取不到（不误伤）：非该能力项 / 无字段映射 / 形近但不同族
+    # 无关参数取不到（不误伤）：非该能力项 / 无字段映射 / 形近但不同组
     assert lookup_limit('IP0', limits) is None
     assert lookup_limit('NT', limits) is None
     assert lookup_limit('IPOS', limits) is None
@@ -89,7 +89,7 @@ def test_declared_domain_bounds_and_step():
     """【数值锚点】判级论域 = [0, 上限]；step 等比缩放；不改传入档案。"""
     profile = KeywordProfile(keyword='VPTL', lvl=3, min_val=30.0, max_val=60.0,
                               step=10.0)
-    limits = to_family_limits(build_limits({'max_injection_stroke': 200.0}))
+    limits = to_group_limits(build_limits({'max_injection_stroke': 200.0}))
 
     bounded, declared_max, guarded = FuzzyEngine._apply_declared_bound(
         profile, limits)
@@ -115,8 +115,8 @@ def test_position_and_setting_params_share_one_path():
         'max_injection_stroke': 200.0,
         'max_set_injection_pressure': 100.0,
     }
-    limits = to_family_limits(build_limits(machine))
-    # 同一张表里，位置族与压力族同构（都是「族 → 上限」）
+    limits = to_group_limits(build_limits(machine))
+    # 同一张表里，位置组与压力组同构（都是「组 → 上限」）
     assert limits == {'IL': 200.0, 'ML': 200.0, 'MEL': 200.0, 'VPTL': 200.0,
                       'IP': 100.0}, limits
 
@@ -136,13 +136,13 @@ def test_declared_domain_fallback_and_gate():
     """【必填 + 回落口径】缺源不产出；当前值超上限 ⇒ 回落经验论域。"""
     # 缺源 ⇒ 取值函数不产出限值（**函数级**行为：不臆造限值；必填校验在
     # 上游契约层完成，见 OPTIMIZE_MACHINE_INFO_FIELDS）；非正数同理
-    assert to_family_limits(build_limits({})) == {}
-    assert to_family_limits(build_limits({'max_injection_stroke': None})) == {}
-    assert to_family_limits(build_limits({'max_injection_stroke': 0})) == {}
+    assert to_group_limits(build_limits({})) == {}
+    assert to_group_limits(build_limits({'max_injection_stroke': None})) == {}
+    assert to_group_limits(build_limits({'max_injection_stroke': 0})) == {}
 
     profile = KeywordProfile(keyword='VPTL', lvl=3, min_val=30.0, max_val=60.0,
                               step=10.0)
-    limits = to_family_limits(build_limits({'max_injection_stroke': 200.0}))
+    limits = to_group_limits(build_limits({'max_injection_stroke': 200.0}))
     # 当前值超上限 ⇒ 回落经验论域（视同缺权威源，判档结果不变）
     over, declared_max, guarded = FuzzyEngine._apply_declared_bound(
         profile, limits, 491.04)

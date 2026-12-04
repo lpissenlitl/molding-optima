@@ -34,6 +34,10 @@ from process.algorithms.fuzzy.library.contracts import (
     RuleRecord,
 )
 from process.algorithms.fuzzy.library.keywords import KeywordQueryService
+from process.algorithms.fuzzy.library.portable import (
+    PORTABLE_LIBRARY_CODE,
+    PortableRule,
+)
 from process.algorithms.fuzzy.library.rules import RuleQueryService
 
 
@@ -114,12 +118,54 @@ class ResourceRepository:
         #   别家的规则被**静默张冠李戴**（不报错，只是结果不同）。
         methods_by_library: Dict[int, List[RuleRecord]] = {}
         for lib in libraries:
-            methods_by_library[lib.library_id] = RuleQueryService.get_methods(
-                lib.library_id,
-                context.defect_name,
+            methods_by_library[lib.library_id] = (
+                cls._portable_rules(lib, context)
+                if lib.library_code == PORTABLE_LIBRARY_CODE
+                else RuleQueryService.get_methods(
+                    lib.library_id,
+                    context.defect_name,
+                )
             )
 
         return RuleAssembler.assemble(libraries, context, methods_by_library)
+
+    @classmethod
+    def _portable_rules(
+        cls,
+        lib: LibraryRecord,
+        context: RuleQueryContext,
+    ) -> List[RuleRecord]:
+        """可移植规则库 → 按本轮段配置铺开的段级规则。
+
+        【注意】**展开逻辑在共用层**（``RuleAssembler.expand_portable_rules``）
+          ⇒ 与文件来源走**同一份**实现，两条路径不会分叉。
+
+        【注意】**库里存的是未绑段位的规则串**（``IF SHORTSHOT_low AND
+          IV_low THEN IV_add_2``）—— 那串里带着展开所需的全部信息
+          （缺陷 / 缺陷档 / 参数组 / 参数档 / 动作 / 幅度）⇒ 不必另存
+          结构化字段；还原逻辑在 ``library/portable.py``
+          （``PortableRule.from_rule_text``），与文件来源的产物还原同源。
+        """
+        if not context.segment_stages:
+            return []
+        records = RuleQueryService.get_methods(
+            lib.library_id, context.defect_name,
+        )
+        portable_rules: List[PortableRule] = []
+        for record in records:
+            rule = PortableRule.from_rule_text(
+                record.defect_code, record.rule_description,
+            )
+            if rule is None:
+                logger.warning(
+                    '[ResourceRepository] 可移植规则串不合规，已跳过: %s',
+                    record.rule_description)
+                continue
+            portable_rules.append(rule)
+        return RuleAssembler.expand_portable_rules(
+            portable_rules, context.segment_stages,
+            defect_code=context.defect_name,
+        )
 
     # —— 组合：把 keyword 资源并进来 ——————————————————————————
 
@@ -150,6 +196,3 @@ class ResourceRepository:
                 continue
             valid.append(p)
         return valid
-
-
-__all__ = ['ResourceRepository']

@@ -62,15 +62,15 @@ def is_qualified_result(tuning_result: Optional[str]) -> bool:
 
 
 def is_record_sealed(record: Optional[TuningRecord]) -> bool:
-    """归档判据（纯函数，可离线判一条记录）。
+    """封存判据（纯函数，可离线判一条记录）。
 
-    有评价记录且 ``result != 'pending'`` ⇒ 该轮已归档（参数锁死，评价仍可改）。
+    有评价记录且 ``result != 'pending'`` ⇒ 该轮已封存（参数锁死，评价仍可改）。
     """
     return bool(record is not None and record.result != "pending")
 
 
 def is_round_sealed(parameter: ProcessParameter) -> bool:
-    """该调机轮次是否已归档（参数锁死，评价仍可改）。
+    """该调机轮次是否已封存（参数锁死，评价仍可改）。
 
     判据：存在 TuningRecord 且 ``result != 'pending'``（判据本体见 is_record_sealed）。
 
@@ -217,6 +217,42 @@ def build_adjustments(
             "iteration": record.process_parameter.seq_idx,
             "previous_result": previous_result,
         },
+    }
+
+
+def build_last_action(parameter: ProcessParameter) -> Dict[str, Dict[str, Any]]:
+    """取该轮的**变更（动作）** → 以**参数名为键**的映射。
+
+    OLD 侧 = 该轮 ``TuningRecord.previous_parameter``（父轮派生时的快照）；
+    NEW 侧 = 该轮的当前快照 ⇒ 与 :func:`build_adjustments` 的 ``changes``
+    **同源同形**（只比两边都存在的键 ⇒ 被清空的字段不出现）。
+
+    **为什么要转成映射**：下游（L2 条件求值）只走映射、取不到下标 ⇒
+    列表形态的 ``changes`` 在那边引用不到。
+
+    Args:
+        parameter: 该轮参数实例，须是**当前值**（含本轮的人工调整）。
+
+    Returns:
+        Dict[str, Dict[str, Any]]: 参数名 → ``{before, after, direction}``；
+        无调参记录 / 无旧侧快照 ⇒ 空字典。
+    """
+    record = (
+        TuningRecord.objects
+        .filter(process_parameter=parameter)
+        .order_by("-created_at")
+        .first()
+    )
+    if record is None:
+        return {}
+    changes = _diff_snapshots(record.previous_parameter or {}, snapshot_parameter(parameter))
+    return {
+        item['param']: {
+            'before': item['before'],
+            'after': item['after'],
+            'direction': item['direction'],
+        }
+        for item in changes
     }
 
 

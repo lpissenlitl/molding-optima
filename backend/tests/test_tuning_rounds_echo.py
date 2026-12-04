@@ -54,12 +54,14 @@ def _make_record(pid, result, defects):
     return r
 
 
-def _make_recommendation(pid, recommendations, is_adopted=True):
+def _make_recommendation(pid, recommendations, is_adopted=True,
+                         source_type="fuzzy_rule", decision_notes=None):
     r = MagicMock()
     r.process_parameter_id = pid
-    r.source_type = "fuzzy_rule"
+    r.source_type = source_type
     r.is_adopted = is_adopted
     r.recommendations = recommendations
+    r.decision_notes = list(decision_notes or [])
     return r
 
 
@@ -185,8 +187,11 @@ def test_record_tuning_round_writes_to_the_evaluated_round():
             defect_feedbacks=[{"keyword_name": "气纹", "level": "low"}],
             observations=[{"param_key": "actual_product_weight", "value": 85.0}],
             tuning_result="unchanged",
-            algorithm_recommendations=[],
-            source_type="fuzzy_rule",
+            suggestion=po._RoundSuggestion(
+                items=[],
+                source_type="fuzzy_rule",
+                decision_notes=[],
+            ),
         )
 
     assert mrec.called, "记录本轮时应同时挂上算法推荐"
@@ -226,6 +231,31 @@ def test_build_recommendation_suggestion_shape_and_filtering():
         fake_rec_full, _make_param(103, 3, field_names=("cool_t",))
     )
     assert filtered["groups"] == [], filtered
+
+    # 落选说明随建议一起回显 ⇒ 历史轮次也能回答「为什么没走那条路」
+    with_notes = po.build_recommendation_suggestion(
+        _make_recommendation(
+            101,
+            [{
+                "param": "inj_pres_1",
+                "current_value": 70,
+                "recommended_value": 60,
+                "reason": "降低一段注射压力",
+            }],
+            decision_notes=["shrinking_first ⇒ 保压未开启 ⇒ 本场景不适用"],
+        ),
+        _make_param(101, 1),
+    )
+    assert with_notes["decision_notes"] == [
+        "shrinking_first ⇒ 保压未开启 ⇒ 本场景不适用",
+    ], with_notes
+
+    # 存量数据里的「无来源」⇒ 归一为「调机策略」
+    # （引擎没出声 ⇒ 建议只可能来自第2层场景自带候选）
+    legacy = po.build_recommendation_suggestion(
+        _make_recommendation(101, [], source_type="none"), _make_param(101, 1)
+    )
+    assert legacy["source_type"] == "strategy", legacy
 
 
 def main():

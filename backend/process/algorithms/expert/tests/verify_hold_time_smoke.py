@@ -38,7 +38,15 @@ sys.path.insert(0, BACKEND_ROOT)
 
 from process.algorithms.expert.initializer import ProcessInitializer  # noqa: E402
 from process.algorithms.expert.algorithm_engine import AlgorithmEngine  # noqa: E402
-from process.algorithms.expert.helpers import parse_material_family  # noqa: E402
+from process.algorithms.expert.helpers import get_thickness_bucket, parse_material_family  # noqa: E402
+from process.algorithms.expert.holding import (  # noqa: E402
+    get_crystallinity_kick,
+    get_family_gate_freeze_time,
+    get_family_hold_time_max,
+    get_gate_factor_for_hold,
+    get_mold_temp_factor,
+    get_runner_factor,
+)
 
 PASS = '\033[92m'
 FAIL = '\033[91m'
@@ -103,11 +111,14 @@ def _run_and_capture_log(mold, material, machine=None, process_set=None):
     """
     跑一次 derive()，返回 (hold_time, hold_pressure, captured_log_text)。
     通过 StringIO handler 抓取 DEBUG 日志用于断言 level 字段。
+
+    【保压时间开关】本脚本测的是**保压时间推导** ⇒ 默认显式打开 ``with_holding``；
+    不传该键时初始化**不产保压时间**（各段显式写 0）——那是场景 D 的测点。
     """
     if machine is None:
         machine = _machine()
     if process_set is None:
-        process_set = {}
+        process_set = {'with_holding': True}
 
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
@@ -188,15 +199,14 @@ def test_scenario_a_pet_cap_long_hold():
     # 调试：手动重算一次
     init_dbg = ProcessInitializer(mold_info=mold, machine_info=_machine(), polymer_info=material)
     coeffs = init_dbg.rule_matcher.match({'machine': _machine(), 'material': material, 'mold': mold, 'process_set': {}})
-    init_dbg._engine = AlgorithmEngine(mold=mold, machine=_machine(), material=material, process_set={}, coeffs=coeffs)
     ch = coeffs.get('holding', {})
     fam_dbg = parse_material_family('PET')
-    bucket_dbg, _ = init_dbg.engine._get_thickness_bucket(5.0, coeffs.get('injection', {}))
-    ft, fl = init_dbg.engine._get_family_gate_freeze_time(fam_dbg, bucket_dbg, ch)
-    gf_dbg = init_dbg.engine._get_gate_factor_for_hold('直浇口', ch)
-    rf_dbg, rl_dbg = init_dbg.engine._get_runner_factor('', 0.0, ch)
-    mt_dbg, mtl_dbg = init_dbg.engine._get_mold_temp_factor(130.0, ch)
-    ck_dbg = init_dbg.engine._get_crystallinity_kick(fam_dbg, ch)
+    bucket_dbg, _ = get_thickness_bucket(5.0, coeffs.get('injection', {}), None)
+    ft, fl = get_family_gate_freeze_time(fam_dbg, bucket_dbg, ch, None)
+    gf_dbg = get_gate_factor_for_hold('直浇口', ch)
+    rf_dbg, rl_dbg = get_runner_factor('', 0.0, ch, None)
+    mt_dbg, mtl_dbg = get_mold_temp_factor(130.0, ch)
+    ck_dbg = get_crystallinity_kick(fam_dbg, ch)
     print(f"  [debug PET] family={fam_dbg} bucket={bucket_dbg} freeze_t={ft}({fl}) "
           f"gate={gf_dbg} runner={rf_dbg}({rl_dbg}) mt={mt_dbg}({mtl_dbg}) cryst={ck_dbg}")
     raw_dbg = ft * gf_dbg * rf_dbg * mt_dbg * ck_dbg
@@ -259,7 +269,7 @@ def test_scenario_b_four_level_fallback():
     coeffs['holding'] = c_hold
     init._engine = AlgorithmEngine(mold=init.mold, machine=init.machine, material=init.material, process_set=init.process_set, coeffs=coeffs)
 
-    freeze_t, freeze_level = init.engine._get_family_gate_freeze_time('PP', 'thin', c_hold)
+    freeze_t, freeze_level = get_family_gate_freeze_time('PP', 'thin', c_hold, None)
     _assert_close(freeze_t, 12.5, "B3 PP thin 缺数据 → 中桶兜底 12.5s")
     if freeze_level == 'family_default_bucket':
         _passes.append(f"  {PASS}[PASS]{NC} B3 freeze level=family_default_bucket")
@@ -283,7 +293,7 @@ def test_scenario_b_four_level_fallback():
     })
     init4._engine = AlgorithmEngine(mold=init4.mold, machine=init4.machine, material=init4.material, process_set=init4.process_set, coeffs=coeffs4)
     c_hold_4 = coeffs4.get('holding', {})
-    freeze_t_4, freeze_level_4 = init4.engine._get_family_gate_freeze_time('', 'thick', c_hold_4)
+    freeze_t_4, freeze_level_4 = get_family_gate_freeze_time('', 'thick', c_hold_4, None)
     _assert_close(freeze_t_4, 75.0, "B4 未知 family thick → default=75.0")
     if freeze_level_4 == 'default':
         _passes.append(f"  {PASS}[PASS]{NC} B4 freeze level=default")
@@ -335,9 +345,8 @@ def test_scenario_c_boundary_guards():
         'mold': init3.mold,
         'process_set': init3.process_set,
     })
-    init3._engine = AlgorithmEngine(mold=init3.mold, machine=init3.machine, material=init3.material, process_set=init3.process_set, coeffs=coeffs3)
     c_hold_3 = coeffs3.get('holding', {})
-    _, mt_level = init3.engine._get_mold_temp_factor(0.0, c_hold_3)
+    _, mt_level = get_mold_temp_factor(0.0, c_hold_3)
     if mt_level == 'default':
         _passes.append(f"  {PASS}[PASS]{NC} C3 mold_temp=0 → level=default")
     else:
@@ -358,10 +367,45 @@ def test_scenario_c_boundary_guards():
         'mold': init4_c4.mold,
         'process_set': init4_c4.process_set,
     })
-    init4_c4._engine = AlgorithmEngine(mold=init4_c4.mold, machine=init4_c4.machine, material=init4_c4.material, process_set=init4_c4.process_set, coeffs=coeffs4_c4)
     c_hold_4_c4 = coeffs4_c4.get('holding', {})
-    cap = init4_c4.engine._get_family_hold_time_max('UNKNOWN_FAMILY', c_hold_4_c4)
+    cap = get_family_hold_time_max('UNKNOWN_FAMILY', c_hold_4_c4)
     _assert_close(cap, 300.0, "C4 未知 family 上限 → default_hold_time_max=300s")
+
+
+# ========== 场景 D：保压时间开关 ==========
+
+def test_scenario_d_holding_time_switch():
+    print("\n=== 场景 D: 保压时间开关（默认不产保压时间）===")
+    mold = _base_mold(
+        max_thickness=5.0,
+        max_length=80.0,
+        gate_type='直浇口',
+        runner_weight=0.0,
+    )
+    material = _base_material(
+        abbreviation='PET',
+        recommend_mold_temperature=130.0,
+    )
+
+    # D1: 不传开关（默认）⇒ 保压时间各段显式写 0，保压压力照常产出
+    ht_d1, pres_d1, _, steps_d1 = _run_and_capture_log(mold, material, process_set={})
+    if abs(ht_d1) < 0.001 and all(abs(s or 0.0) < 0.001 for s in steps_d1):
+        _passes.append(f"  {PASS}[PASS]{NC} D1 默认不产保压时间：各段={steps_d1}")
+    else:
+        _failures.append(
+            f"  {FAIL}[FAIL]{NC} D1 默认应各段保压时间为 0，实际 steps={steps_d1} sum={ht_d1}"
+        )
+    if pres_d1 > 0:
+        _passes.append(f"  {PASS}[PASS]{NC} D1 保压压力照常产出：{pres_d1:.2f}MPa")
+    else:
+        _failures.append(f"  {FAIL}[FAIL]{NC} D1 保压压力应为正，实际={pres_d1}")
+
+    # D2: 显式打开开关 ⇒ 保压时间照常推导
+    ht_d2, _, _, _ = _run_and_capture_log(mold, material, process_set={'with_holding': True})
+    if ht_d2 > 0:
+        _passes.append(f"  {PASS}[PASS]{NC} D2 with_holding=True -> 保压时间照常推导：{ht_d2:.2f}s")
+    else:
+        _failures.append(f"  {FAIL}[FAIL]{NC} D2 with_holding=True 时保压时间应为正，实际={ht_d2}")
 
 
 # ========== 入口 ==========
@@ -370,6 +414,7 @@ def main():
     test_scenario_a_pet_cap_long_hold()
     test_scenario_b_four_level_fallback()
     test_scenario_c_boundary_guards()
+    test_scenario_d_holding_time_switch()
 
     print("\n" + "=" * 70)
     print("保压时间 smoke test 汇总")

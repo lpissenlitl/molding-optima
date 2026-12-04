@@ -10,7 +10,7 @@
 ⇒ 不按字段分档（压力 / 速度 / 转速 / 温度也保留小数位），
 所有落库工艺参数值的小数位 **≤ 2 位**（数值上一律 ``round(v, 2)``）。
 
-【注意】**本模块零 ORM 依赖** —— 档位表按**字段族前缀**登记，
+【注意】**本模块零 ORM 依赖** —— 档位表按**字段组前缀**登记，
 不 import 工艺字段清单 ⇒ 导入期不拉 django
 （与 :mod:`param_naming` 同款约束：算法层的导入链上不许拉 ORM）。
 """
@@ -21,7 +21,7 @@ from typing import Any, Dict, Mapping, Optional
 DEFAULT_PRECISION = 2
 
 
-#: **默认档位表**：字段族前缀 → 小数位数。
+#: **默认档位表**：字段组前缀 → 小数位数。
 #:
 #: 【注意】**当前为空表** —— 口径是「统一 2 位」，**不做字段分档**
 #: （机台的设定支持小数 ⇒ 取整会凭空改变物理量）。
@@ -30,19 +30,19 @@ DEFAULT_PRECISION = 2
 #: 设定小数位可能不同；将来机台档案给出「设定精度」字段后，
 #: 按机台填 ``overrides`` 即可，**不改这里的默认口径**。
 #:
-#: 【注意】**按族前缀登记，不逐字段列** —— 段号后缀（``_1`` / ``_2`` …）由前缀覆盖
+#: 【注意】**按组前缀登记，不逐字段列** —— 段号后缀（``_1`` / ``_2`` …）由前缀覆盖
 #: （``inj_pres_1..6`` 归 ``inj_pres``）。
-PRECISION_BY_FAMILY: Mapping[str, int] = {}
+PRECISION_BY_GROUP: Mapping[str, int] = {}
 
 
-def _match_family(
+def _match_group(
     field_name: str,
     table: Mapping[str, int],
 ) -> Optional[int]:
-    """按**最长前缀**在表里找命中族；未命中 ⇒ ``None``。
+    """按**最长前缀**在表里找命中组；未命中 ⇒ ``None``。
 
     最长优先的理由：前缀之间可能互为前缀（如 ``met_pos`` 与 ``met_pres``
-    同族不同支），命中更长的那条才是更具体的口径。
+    同组不同支），命中更长的那条才是更具体的口径。
     """
     hit: Optional[int] = None
     hit_len = -1
@@ -62,15 +62,15 @@ def precision_for(
     优先级（自上而下，命中即止）：
 
     1. ``overrides`` 里的**精确字段名**；
-    2. ``overrides`` 里的**族前缀**（最长优先）；
-    3. 默认档位表 :data:`PRECISION_BY_FAMILY` 的族前缀（最长优先）；
+    2. ``overrides`` 里的**组前缀**（最长优先）；
+    3. 默认档位表 :data:`PRECISION_BY_GROUP` 的组前缀（最长优先）；
     4. 兜底 :data:`DEFAULT_PRECISION`（2 位）。
 
     【注意】**默认表当前为空** ⇒ 不给 ``overrides`` 时一律落第 4 步（全 2 位）。
 
     Args:
         field_name: 工艺字段名（ORM 业务字段名，如 ``'inj_pres_1'``）。
-        overrides: 档位覆盖表（键可以是**字段名**或**族前缀**）；
+        overrides: 档位覆盖表（键可以是**字段名**或**组前缀**）；
             ``None`` ⇒ 只用默认表。
 
     Returns:
@@ -83,11 +83,11 @@ def precision_for(
     if field_name in overrides:
         return int(overrides[field_name])
 
-    hit = _match_family(field_name, overrides)
+    hit = _match_group(field_name, overrides)
     if hit is not None:
         return hit
 
-    hit = _match_family(field_name, PRECISION_BY_FAMILY)
+    hit = _match_group(field_name, PRECISION_BY_GROUP)
     if hit is not None:
         return hit
 
@@ -129,7 +129,7 @@ def quantize_params(
 
 __all__ = [
     "DEFAULT_PRECISION",
-    "PRECISION_BY_FAMILY",
+    "PRECISION_BY_GROUP",
     "precision_for",
     "quantize_params",
 ]

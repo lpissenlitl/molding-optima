@@ -356,7 +356,7 @@ class ParameterInitializeService:
                 condition, result, company_id=company_id, organization_id=organization_id
             )
             # 对外响应 = 落库后的 condition / parameter 完整对象（与 optimize 同形）；
-            # 顶层只留对外字段（零散 id 与 parameter 的 nested 形态不进响应，见 docs/optimize-api-contract.md §8）
+            # 顶层只留对外字段（零散 id 与 parameter 的 nested 形态不进响应）
             result = {k: v for k, v in result.items() if k not in ('process', 'param_source')}
             result['condition'] = condition.to_dict()
             result['parameter'] = parameter.to_dict()

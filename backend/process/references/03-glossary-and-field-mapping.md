@@ -39,7 +39,7 @@
 | **transfer position** | 转位（速度→压力切换位置） | 本项目 `vps_pos`(`VPTL`) = **注射行程的起点下界 / 缓冲量**（注射行程 = `ML_N − VPTL`） | ✅ **语义相容、优先级不同**：书里"调转位"用于改变充填量；本项目**先动胶量端 `met_end_pos`，MEL 偏大后**才考虑 `vps_pos`（工艺初始化已按产品状态设过） |
 | **melt temperature** | 熔体温度 | `brl_temp_1..9`(BT) + `noz_temp`(NT) | ⚠️ 熔温是**料筒温度 + 背压 + 回收速度的综合结果**，不是单一设定值 |
 | **mold temperature** | 模温 | 仅在**初始化参数推理**里有 `mold_temp`（标量，℃）；**优化链路无此字段** | ⚠️ **重大缺口**：缩痕 / 周期 / 短射三章都把模温列为首要工艺原因之一 |
-| **fill only weight** | 仅充填重量 | `actual_weight` / `target_weight` / `fill_gap`（= 目标 − 实测） | ✅ 概念对应，已是本项目的 `fill_ratio` 口径基础 |
+| **fill only weight** | 仅充填重量 | `observation.actual_product_weight` / `mold.total_product_weight`（实测 vs 目标） | ✅ 概念对应，已是本项目的 `fill_ratio` 口径基础 |
 | **fill time** | 充填时间 | 无字段；`inj_t` 是**注射时间**，不等价 | ⚠️ 书中以"充填时间是否匹配 setup sheet"作为速度是否够快的判据 |
 | **cushion** | 余料（螺杆尖前余料） | **无字段** | ⚠️ 书中多个判据的前置条件（"有泄漏就别加大射胶量"）依赖它 |
 | **gate seal** | 浇口封冻 | **无字段** | ⚠️ 二段时间的定量锚点，缺它则 PT 只能定性"延长" |
@@ -51,28 +51,28 @@
 
 本项目缺陷码共 **17 类**（`backend/_data/rule_method_by_library.json`）：
 
-| 缺陷码 | 中文 | 规则条数 | 书中章节 | 对应度 |
-|---|---|---|---|---|
-| `SHORTSHOT` | 短射 | 109 | 第 40 章 Short Shot | ✅ 直接 |
-| `SHRINKAGE` | 缩水 | 93 | 第 41 章 Sink | ✅ 直接 |
-| `FLASH` | 飞边 | 124 | 第 30 章 Flash | ✅ 直接 |
-| `BURN` | 烧焦 | 114 | 第 20 章 Burns | ✅ 直接 |
-| `WELDLINE` | 熔接痕 | 127 | 第 47 章 Weld Lines | ✅ 直接 |
-| `WARPING` | 变形 | 65 | 第 46 章 Warp | ✅ 直接 |
-| `UNDERSIZE` | 尺寸偏小 | 66 | 第 26 章 Dimensions | ✅ 直接 |
-| `OVERSIZE` | 尺寸偏大 | 62 | 第 26 章 Dimensions | ✅ 直接 |
-| `AIRTRAP` | 困气 | 116 | 第 18 章 Bubbles | ✅ 直接 |
-| `GASVEINS` | 气纹 | 152 | 第 45 章 Voids | ⚠️ 气纹与真空泡相关但不等同 |
-| `TOPWHITE` | 顶白 | 148 | 第 16 章 Blush | ✅ 直接 |
-| `MATERIALFLOWER` | 料花 | 114 | 第 31 章 Flow Lines | ✅ 直接 |
-| `HARDDEMOLDING` | 脱模不良 | 135 | 第 35/36 章 Part Sticking | ⚠️ 书中为"粘模"，"脱模不良"范围更宽 |
-| `ABERRATION` | 色差 | 129 | 第 22 章 Color Swirls / 第 33 章 Gloss Variation | ⚠️ 二选一需确认 |
-| `GATEMARK` | 浇口印 | 18 | 第 43 章 Sprue Sticking | ⚠️ 书中无"浇口印"专章 |
-| `WATERRIPPLE` | 水波纹 | 165 | — | ⚠️ **书中无对应章**，需另找资料 |
-| `SHADING` | 阴阳面 | 15 | — | ⚠️ **书中无对应章**，需另找资料 |
+| 缺陷码 | 中文 | 书中章节 | 对应度 |
+|---|---|---|---|
+| `SHORTSHOT` | 短射 | 第 40 章 Short Shot | ✅ 直接 |
+| `SHRINKAGE` | 缩水 | 第 41 章 Sink | ✅ 直接 |
+| `FLASH` | 飞边 | 第 30 章 Flash | ✅ 直接 |
+| `BURN` | 烧焦 | 第 20 章 Burns | ✅ 直接 |
+| `WELDLINE` | 熔接痕 | 第 47 章 Weld Lines | ✅ 直接 |
+| `WARPING` | 变形 | 第 46 章 Warp | ✅ 直接 |
+| `UNDERSIZE` | 尺寸偏小 | 第 26 章 Dimensions | ✅ 直接 |
+| `OVERSIZE` | 尺寸偏大 | 第 26 章 Dimensions | ✅ 直接 |
+| `AIRTRAP` | 困气 | 第 18 章 Bubbles | ✅ 直接 |
+| `GASVEINS` | 气纹 | 第 45 章 Voids | ⚠️ 气纹与真空泡相关但不等同 |
+| `TOPWHITE` | 顶白 | 第 16 章 Blush | ✅ 直接 |
+| `MATERIALFLOWER` | 料花 | 第 31 章 Flow Lines | ✅ 直接 |
+| `HARDDEMOLDING` | 脱模不良 | 第 35/36 章 Part Sticking | ⚠️ 书中为"粘模"，"脱模不良"范围更宽 |
+| `ABERRATION` | 色差 | 第 22 章 Color Swirls / 第 33 章 Gloss Variation | ⚠️ 二选一需确认 |
+| `GATEMARK` | 浇口印 | 第 43 章 Sprue Sticking | ⚠️ 书中无"浇口印"专章 |
+| `WATERRIPPLE` | 水波纹 | — | ⚠️ **书中无对应章**，需另找资料 |
+| `SHADING` | 阴阳面 | — | ⚠️ **书中无对应章**，需另找资料 |
 
-> 📌 **条数分布本身就是信息**：水波纹(165)、气纹(152)、顶白(148) 条数最多，
-> 而**短射(109)、缩水(93) 相对靠后**。
+> 📌 **条数分布本身就是信息**：水波纹、气纹、顶白条数最多，
+> 而**短射、缩水相对靠后**。
 > 这提示当前规则库是**按外观缺陷为主**建的，而**短射/缩水才是"先做对再做漂亮"的顺序前置项**。
 
 ---
@@ -109,6 +109,7 @@
 | **G7** | **胶量端的「标 vs 决策量」要分清**：`MEL`(`met_end_pos`) 是**标**（= `ML_N + DDAM`），真正落库的是末段计量位置 `met_pos_N` | `services/optimize_chain/consistent_params.py`（`resolve_mel_target` / `resolve_fill_target`） | 书里的 "shot size" 在本项目落在 `met_end_pos` 口径（不是独立字段） |
 | **G8** | **缺陷优先级无 Pareto 依据** | — | 短射/缩水是前置项，却排在外观缺陷之后 |
 | **G9** | 🔻 **书本是参考信息源，不是判据**：书中的做法须与本项目工艺语义核对后才能落地 | 本文件全部 | 与本项目语义冲突时**以本项目为准**；术语名相同**不代表作用相同** |
+| **G10–G14** | **科学注塑流程基准补充的差距**：烧焦路径缺熔温旋钮 / 9 个缺陷码无专属场景 / 允许「时间转保压」/ 无 setup sheet 概念 / 无「改动无影响就复位」闭环 | [`05-scientific-molding-workflow.md`](./05-scientific-molding-workflow.md) §6.3.1 | 见 `05`；另有既有差距（G1 / G3 / G4 / G5 / G6 / G8）与 `04` SS-04 的**现状确认**见 `05` §6.3.2 |
 
 ---
 

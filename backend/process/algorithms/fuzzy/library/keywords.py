@@ -22,8 +22,6 @@ from process.algorithms.fuzzy.library.adapters import RuleKeywordAdapter
 from process.models.rules import RuleKeyword
 
 
-__all__ = ['KeywordQueryService', 'RuleKeywordAdapter']  # 后者为兼容导出
-
 
 # --- KeywordQueryService: 查库 → 内核契约 ---
 

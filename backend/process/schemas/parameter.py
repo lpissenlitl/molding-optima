@@ -225,6 +225,13 @@ class ProcessParameterNestSchema(BaseSchema):
 
     当前含:
     - setting_process: 分段嵌套 (NEST 强验证)
+    - parameter_id: 目标版本 ID (选填)
+
+    parameter_id 的语义 = **「你要改的是哪一版」**：
+    工艺档案只允许就地修改「当前使用版」，所以更新时带上它，
+    后端校验它确实是当前使用版，不是就报「历史版本只读」。
+    不传则按当前使用版处理（后端自行解析指针）。
+    创建时忽略该字段（新建条目的版本号由系统分配）。
 
     新增 parameter 业务字段直接平铺到本 schema，不另起 schema。
     """
@@ -232,6 +239,10 @@ class ProcessParameterNestSchema(BaseSchema):
     setting_process: Optional[SettingProcessSchema] = Field(
         None,
         description="工艺参数嵌套结构 (5 段: injection/vp_switch/holding/metering/barrel_temperature)",
+    )
+    parameter_id: Optional[int] = Field(
+        None,
+        description="目标版本 ID (选填; 更新时用于校验必须是「当前使用版」, 创建时忽略)",
     )
 
 

@@ -10,15 +10,15 @@
 
 from process.services.shared.param_precision import (
     DEFAULT_PRECISION,
-    PRECISION_BY_FAMILY,
+    PRECISION_BY_GROUP,
     precision_for,
     quantize_params,
 )
 
 
-def test_all_families_keep_two_decimals():
+def test_all_groups_keep_two_decimals():
     """参照系（统一口径）：机台设定支持小数 ⇒ 压力 / 速度 / 转速 / 温度
-    与位置 / 时间**同档** —— 都保留 2 位，不因家族不同而另立标准。"""
+    与位置 / 时间**同档** —— 都保留 2 位，不因分组不同而另立标准。"""
     assert quantize_params({'inj_pres_1': 63.7}) == {'inj_pres_1': 63.7}
     assert quantize_params({'inj_spd_2': 60.4}) == {'inj_spd_2': 60.4}
     assert quantize_params({'met_rot_spd_1': 120.8}) == {'met_rot_spd_1': 120.8}
@@ -59,15 +59,15 @@ def test_default_tier_applies_to_every_field():
     assert quantize_params({'some_new_float_field': 1.239}) == {'some_new_float_field': 1.24}
 
 
-def test_no_family_tier_is_registered():
+def test_no_group_tier_is_registered():
     """参照系（口径不倒退）：当前口径是「统一 2 位」⇒ **不得登记整数档**
     —— 防止有人把「压力 0 位」这类分档悄悄加回来。
     （将来按机台取档位时，登记 1 位 / 2 位都不违反本口径。）"""
-    assert all(digits >= 2 for digits in PRECISION_BY_FAMILY.values())
+    assert all(digits >= 2 for digits in PRECISION_BY_GROUP.values())
 
 
-def test_override_by_exact_field_name_wins_over_family_rule():
-    """参照系（可调档）：个别字段可以单独改档 ⇒ 精确字段名压过族规则。"""
+def test_override_by_exact_field_name_wins_over_group_rule():
+    """参照系（可调档）：个别字段可以单独改档 ⇒ 精确字段名压过组规则。"""
     result = quantize_params(
         {'inj_pres_1': 63.7, 'inj_pres_2': 63.7},
         overrides={'inj_pres_1': 0},
@@ -76,8 +76,8 @@ def test_override_by_exact_field_name_wins_over_family_rule():
     assert result == {'inj_pres_1': 64.0, 'inj_pres_2': 63.7}
 
 
-def test_override_by_family_prefix_applies_to_every_segment():
-    """参照系（可调档）：按族改档 ⇒ 该族所有段一起改（不必逐段列）。"""
+def test_override_by_group_prefix_applies_to_every_segment():
+    """参照系（可调档）：按组改档 ⇒ 该组所有段一起改（不必逐段列）。"""
     result = quantize_params(
         {'inj_pres_1': 63.7, 'inj_pres_2': 63.7},
         overrides={'inj_pres': 0},

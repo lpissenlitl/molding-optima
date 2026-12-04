@@ -117,9 +117,3 @@ def current_diagnostic() -> Optional[Diagnostic]:
     """
     return _current.get()
 
-
-__all__ = [
-    'Diagnostic',
-    'current_diagnostic',
-    'request_diagnostics',
-]

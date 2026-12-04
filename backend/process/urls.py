@@ -4,7 +4,7 @@ URL 段架构:
 - records/                   业务级入口 (condition + parameter 整体)
 - conditions/                数据级访问 (纯 condition 字段级, 含 list + 独立创建)
 - parameters/                数据级访问 (独立对象, 单段 URL)
-- algorithms/                算法触发器 (initialize / optimize / transplant)
+- algorithms/                算法触发器 + 调机输入契约 (initialize / optimize / transplant / position-contract)
 - rules/{keywords,methods,rule-libraries,expert-rules}/   规则主数据
 - rule-promotions/             规则晋升到公共库 (require_superuser)
 - mining-rules/                 候选规则审核流 (require_admin)
@@ -13,6 +13,8 @@ URL 段架构:
 - 业务级 CRUD 走 records 段, 纯数据级 CRUD 走 conditions / parameters 段
 - parameter 是独立业务对象, URL 单段化, condition_id 退化为可选 query 过滤
 - records 段子视图: parameter-list (平铺) / parameter-tree (树形) / history (调机时间线)
+- records 段档案动作: POST records/<id>/parameters/ 追加新版本（基于某一版调整）
+- records 段调机动作: POST records/actions/archive/ 归档某一轮合格调机结果为独立档案
 """
 from django.urls import path
 
@@ -20,6 +22,8 @@ from .views.processes import (
     ProcessRecordListView,
     ProcessRecordDetailView,
     ProcessRecordParameterListView,
+    ProcessRecordParameterAppendView,
+    ProcessArchiveFromTuningView,
     ProcessRecordParameterTreeView,
     ProcessRecordHistoryView,
     ConditionListView,
@@ -34,6 +38,8 @@ from .views.processes import (
     AlgorithmsInitializeFromProvidedView,
     AlgorithmsOptimizeView,
     AlgorithmsTransplantView,
+    AlgorithmsTransplantSaveView,
+    PositionContractView,
 )
 from .views.rules import (
     RuleKeywordListView,
@@ -58,8 +64,12 @@ urlpatterns = [
     # records 业务段
     path("processes/records/", ProcessRecordListView.as_view()),
     path("processes/records/actions/batch-delete/", ProcessRecordListView.as_view()),
+    # 调机归档 (把某一轮合格调机结果另建为独立工艺档案)
+    path("processes/records/actions/archive/", ProcessArchiveFromTuningView.as_view()),
     path("processes/records/<int:condition_id>/", ProcessRecordDetailView.as_view()),
     path("processes/records/<int:condition_id>/parameter-list/", ProcessRecordParameterListView.as_view()),
+    # 档案追加新版本（基于某一版调整；新版本自动成为当前使用版）
+    path("processes/records/<int:condition_id>/parameters/", ProcessRecordParameterAppendView.as_view()),
     path("processes/records/<int:condition_id>/parameter-tree/", ProcessRecordParameterTreeView.as_view()),
     # 调机历史 (时间线视图: 全部调机轮次按 created_at 倒序)
     path("processes/records/<int:condition_id>/history/", ProcessRecordHistoryView.as_view()),
@@ -85,6 +95,11 @@ urlpatterns = [
     path("processes/algorithms/optimize/", AlgorithmsOptimizeView.as_view()),
     
     path("processes/algorithms/transplant/", AlgorithmsTransplantView.as_view()),
+    # 工艺移植保存（算 + 存一体，后端事务内完成）
+    path("processes/algorithms/transplant/save/", AlgorithmsTransplantSaveView.as_view()),
+
+    # 缺陷位置契约 (只读: 调机输入的取值契约, 属 algorithms 段)
+    path("processes/algorithms/position-contract/", PositionContractView.as_view()),
 
     # rules 段
     path("processes/rules/keywords/", RuleKeywordListView.as_view()),

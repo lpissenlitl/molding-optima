@@ -15,10 +15,10 @@ fuzzy 只要 HMI 上限当判级论域上界）。本护栏只约束**三件与�
      ⇒ 调用方传不进去 ⇒ 报「缺失」，且错误信息指不出是哪一层吃掉的）。
 
 【刻意不护什么】
-- ❌ **不约束 expert 与 fuzzy 的字段集合相同** —— 那是两条算法线各自的取舍，
+- **不约束 expert 与 fuzzy 的字段集合相同** —— 那是两条算法线各自的取舍，
   拉平就等于把它们焊在一起：公共清单会变成两条线的最大公约数，
   任何一方多要一个字段都得改公共件 ⇒ 违背「算法是独立单元」。
-- ❌ **不设「一份共享字段清单」当基准** —— 字段真名的真相源是 ORM；
+- **不设「一份共享字段清单」当基准** —— 字段真名的真相源是 ORM；
   多维护一张表只会多一个可能漂移的地方。
 
 【挂账机制】已知待拍板项列在下方两张清单里，并配对断言（清单 ↔ 实际状态锁死）：
@@ -132,6 +132,19 @@ def test_optimize_schema_carries_required_fields():
     """对外调优接口必须能承载 fuzzy 契约的**全部必填项**（单向包含，不要求相等）。"""
     required = set(derive_required_fields(OPTIMIZE_MACHINE_INFO_FIELDS))
     missing = required - set(OptimizeMachineInfoSchema.model_fields)
+    assert not missing, sorted(missing)
+
+
+def test_optimize_schema_carries_all_contract_fields():
+    """对外调优接口必须能承载 fuzzy 契约的**全部字段**（不只必填项）。
+
+    【注意】**为什么比必填项更严**：``extract_machine_info`` 按契约**全量**提取
+    （非必填项也会带出来）⇒ 对外 schema 少声明一个 ⇒ 调用方传不进来 ⇒
+    pydantic 的 ``extra="ignore"`` **静默丢弃** ⇒ 该项设备能力在调优链路上
+    失效，**且没有任何报错**（比必填项失效更隐蔽：必填项缺失会被契约层报 400）。
+    """
+    declared = set(OPTIMIZE_MACHINE_INFO_FIELDS)
+    missing = declared - set(OptimizeMachineInfoSchema.model_fields)
     assert not missing, sorted(missing)
 
 

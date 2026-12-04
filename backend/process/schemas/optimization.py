@@ -15,8 +15,6 @@
 - 三维 schema 与 initialization 的同名 schema 不同源（调优只消费规则筛选键与物理边界值）
 - 无 process_set 维度：段数与模式属于当前工艺本身，已含在 parameter 基线内
 
-设计取舍见 docs/process-schema-design-notes.md §1.1–1.4。
-
 术语规范：
 - parameter：入参 = 调优基线 / 手动修改覆盖（两个入口语义不同，见各自 docstring）；
   响应 = 新工艺参数（落库端点为完整对象，未落库端点为纯工艺字段）
@@ -41,13 +39,15 @@ class DefectFeedbackDataSchema(BaseSchema):
     数据约束：
     - keyword_name：可空（用户未选时为 null；后端匹配走 keyword_name）
     - level：当 keyword_name='DEFECTFREE' 时为 null；其他情况按 fuzzy_level 选词
-    - position：缺陷位置（产品区域描述，如 "DL飞边3"）
+    - position：缺陷位置（位置组编码，如 "POS_FILL_3" / "POS_PACK_2"；或用户自定义的现场描述）
     - position_3d：可选的 3D 模型点选坐标
     """
 
     keyword_name: Optional[str] = Field(None, description="缺陷关键词名称（冗余存，可空）")
     level: Optional[str] = Field(None, description="缺陷档位（low/medium/high/...）")
-    position: Optional[str] = Field("", description="缺陷位置")
+    position: Optional[str] = Field(
+        "", description="缺陷位置（位置组编码，如 POS_FILL_3；或用户自定义的现场描述）",
+    )
     position_3d: Optional[Dict[str, float]] = Field(
         None, description="3D 模型点选坐标（可选）",
     )
@@ -166,7 +166,7 @@ class OptimizeMachineInfoSchema(BaseSchema):
 
     必填等级见 algorithms/fuzzy/specs.py::OPTIMIZE_MACHINE_INFO_FIELDS：
     max_set_decompression_pressure / max_set_decompression_speed 是「可选」
-    （无对应规则参数族，不参与判级论域）；
+    （无对应规则参数组，不参与判级论域）；
     max_set_metering_pressure / max_set_metering_back_pressure 是「液压机必填」
     （全电机 HMI 物理上无此栏，缺失属正常）；
     其余 6 个（注射压力/速度、保压压力/速度、螺杆转速、**最大注射行程**）是「必填」
@@ -202,6 +202,27 @@ class OptimizeMachineInfoSchema(BaseSchema):
     # ⇒ 未声明的字段会被**静默丢弃** ⇒ 契约层会误判「缺行程」。
     max_injection_stroke: Optional[float] = Field(
         None, description="最大注射行程 [mm]（螺杆向前推进的最大距离）",
+    )
+
+    # --- 设备控制系统能力（InjectionUnit「最大段数」段）：段位准入的设备侧上界 ---
+    # 工艺参数按段分列 ⇒ 「这台机最多支持几段」是段位准入的事实依据之一
+    # （另一半是本轮启用的段数，两者取交集 ⇒ 段位展开见
+    # ``process/services/optimize_chain/segments.py``）。
+    # 【注意】**必须在这里声明**：BaseSchema 是 ``extra="ignore"``
+    # ⇒ 未声明的字段会被**静默丢弃** ⇒ 调用方传不进来 ⇒ 段位只能退回静态上界。
+    max_injection_stages: Optional[int] = Field(
+        None, description="最大注射段数（控制系统能力）；注射段组段位准入的设备侧上界",
+    )
+    max_holding_stages: Optional[int] = Field(
+        None, description="最大保压段数（控制系统能力）；保压段组段位准入的设备侧上界",
+    )
+    max_metering_stages: Optional[int] = Field(
+        None, description="最大计量段数（控制系统能力）；熔胶段组段位准入的设备侧上界",
+    )
+    max_temperature_control_zones: Optional[int] = Field(
+        None,
+        description="最大温控区域数（控制系统能力）= 总档数（第 1 档是喷嘴）；"
+                    "料筒温度段组段位准入的设备侧上界（段数 = 本值 − 1）",
     )
 
 

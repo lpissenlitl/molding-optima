@@ -60,8 +60,8 @@ ERROR_PROCESS_PARAMETER_NOT_FOUND      = BizErrorCode.create(MOD_PROCESS, 32, "�
 ERROR_PROCESS_PARAMETER_GENERATION_FAILED = BizErrorCode.create(MOD_PROCESS, 34, "工艺参数生成失败")
 ERROR_PROCESS_SNAPSHOT_INVALID         = BizErrorCode.create(MOD_PROCESS, 35, "工艺条件快照无效")
 ERROR_PROCESS_INSUFFICIENT_FIELDS      = BizErrorCode.create(MOD_PROCESS, 36, "工艺参数输入字段不足")
-# 归档轮次（已落库试模评价）参数不可改；评价仍可改（两者生命周期不同，分开设防）
-ERROR_PROCESS_ROUND_SEALED             = BizErrorCode.create(MOD_PROCESS, 37, "该调机轮次已归档，参数不可修改")
+# 封存轮次（已落库试模评价）参数不可改；评价仍可改（两者生命周期不同，分开设防）
+ERROR_PROCESS_ROUND_SEALED             = BizErrorCode.create(MOD_PROCESS, 37, "该调机轮次已封存，参数不可修改")
 # 算出来的参数值超出机台对它设定的可设定上限（注射压力 / 保压压力 / 注射位置 …）
 # ⇒ 机台根本设不进去 ⇒ 直接拒绝本轮优化。
 # 【注意】**标题只说事实、不下结论**：超出上限有两种可能 ——
@@ -70,6 +70,9 @@ ERROR_PROCESS_ROUND_SEALED             = BizErrorCode.create(MOD_PROCESS, 37, "�
 # 【注意】**所有参数一视同仁**：位置参数与压力 / 速度参数同构，唯一的差别是
 #    「上限取自哪个能力项」（实测行程 vs 可设定最大值）—— 概念上是同一类东西。
 ERROR_PROCESS_UNFIT_PARAM               = BizErrorCode.create(MOD_PROCESS, 38, "参数不符合机台设定要求")
+# 工艺档案的历史版本只读：只允许就地修改「当前使用版」，
+# 历史版本要改请基于它生成新版本（不改写历史事实）
+ERROR_PROCESS_ARCHIVE_VERSION_READONLY   = BizErrorCode.create(MOD_PROCESS, 39, "该工艺版本为历史版本，只读不可修改")
 
 
 # ============================================================

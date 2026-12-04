@@ -181,6 +181,3 @@ def promote_rules_to_public(
             'company_id': public_library.company_id,
         },
     }
-
-
-__all__ = ['promote_rules_to_public']

@@ -10,7 +10,7 @@
   它的 target_key 就是 ORM 字段名；service 侧按本契约的白名单
   （`source_model` + `attr_name`）从 ORM 提取，不走 `_to_full_dict(InjectionUnit)`
   （那会把 ORM 元数据也传给算法）。
-- 【注意】别把 process_parameter 也当成本契约的一部分：工艺参数走的是**另一套**
+- 别把 process_parameter 也当成本契约的一部分：工艺参数走的是**另一套**
   命名空间——由算法侧命名契约 `field_names.to_algo_params` 翻译
   （业务 1-based → 算法 0-based，如 `inj_spd_1` → `IV0`），
   见 `process/algorithms/fuzzy/field_names.py`。
@@ -25,7 +25,7 @@
 - 仍兼作**推荐值物理天花板**（裁剪，同一张表）—— 两者同源，
   不是两套互不相干的数据。
 
-【注意】必填与替换**只对必填等级字段生效**：必填字段必须校验并替换，其余字段的
+必填与替换**只对必填等级字段生效**：必填字段必须校验并替换，其余字段的
 论域可以用默认值。
 
 ⇒ 必填等级（`必填` / `液压机必填`）字段：缺失即报错，且论域上界替换成设备实测值；
@@ -34,11 +34,11 @@
 判定入口：:func:`resolve_domain_limits`（论域上界替换）；
 「哪些参数参与校验」由 service 层决定（见 `services/shared/param_limits.py`）。
 
-【注意】反过来 `drive_system` **不是必填**：它既不参与论域也不参与裁剪，只用于判定
+反过来 `drive_system` **不是必填**：它既不参与论域也不参与裁剪，只用于判定
 「液压机必填」这一等级；缺失时按「非液压机」处理（计量类字段一律不要求，
 宽松放过 —— 宁可少一项要求，也不误伤液压机）。
 
-【注意】**单位不在算法层考虑**：取的就是界面值，算法侧不需要关心单位。
+**单位不在算法层考虑**：取的就是界面值，算法侧不需要关心单位。
 
 ⇒ 这里取的就是 **HMI 面板显示值**，算法侧**直接用**：不做单位换算、不做单位一致性
 校验、也**不在字段描述里断言单位**（ORM 层的 `verbose_name` 声明了单位，那是数据层
@@ -60,36 +60,27 @@ condition 的 5 个等级、「液压机必填」的驱动判定、condition_whe
 
 from typing import Any, Dict, List, Optional, Tuple
 
-# 【注意】**设备上限的「来源声明」归 service 层**（算法层**不知道**
+# **设备上限的「来源声明」归 service 层**（算法层**不知道**
 #    参数的上下限）：
 #    「哪个参数配哪个设备字段、限值多大」由 service 层声明与组装
 #    （`services/shared/param_limits.py`：来源清单 ⇒ 业务键区间表），
 #    **取值**（字段存不存在、值多少）同在 service 层，**校验**（越限识别与
 #    拒绝）也在 service 层（同文件）。
 #    算法层只保留**限值表处理**（`algorithms/fuzzy/device_limits.py` 的
-#    `lookup_limit` / `param_family` / `to_family_limits`）
+#    `lookup_limit` / `param_group` / `to_group_limits`）
 #    —— **纯命名 + 纯查表**，不含任何上下限语义。
 #    本模块保留「必填等级」这条口径的**取值**
-#    （:func:`resolve_domain_limits`：已解析的族表 → 判级论域上界）。
-from .device_limits import param_family
+#    （:func:`resolve_domain_limits`：已解析的组表 → 判级论域上界）。
+from .device_limits import param_group
 
-# 【注意】**为什么 import 公共底座**：
-#   `specs.py` 属【层 0 对外契约】，而 `common/` 是**比算法包更低一层的零外部依赖
-#   公共底座**（不 import 任何算法包 / Django / ORM）⇒ 这是**向底层依赖**，
-#   **不是**「反向依赖上层包」。
-#   【注意】**此处不依赖 `algorithms/` 门面** ⇒ `algorithms/__init__.py` 为触发
-#   AlgorithmRegistry.register 而显式 import 各算法子包时，不会牵连本模块。
-#   三个函数（`audit_field_completeness` / `derive_required_fields` /
-#   `drive_system_to_power_method`）都是纯函数、无副作用 ⇒ 运行时行为正确。
 from ..common.field_contract import (
     audit_field_completeness,
     derive_required_fields,
     drive_system_to_power_method,
 )
-# 【注意】**物理常量来自中立层**（`algorithms/common/material_physics.py`）：
+# **物理常量来自中立层**（`algorithms/common/material_physics.py`）：
 #    冷却时间 ∝ 最大壁厚²、材料大类系数是**物理事实**，不属于任何算法包的私有口径
-#    ⇒ 专家引擎（推导初值）与模糊引擎（标定判级论域）共用同一份，
-#    依赖方向恒为「算法包 → algorithms 根」（算法包之间不互相 import）。
+#    ⇒ 专家引擎（推导初值）与模糊引擎（标定判级论域）共用同一份。
 from ..common.material_physics import compute_cool_time, parse_material_family
 from .fuzzy_core.macros import ALL_LEVEL_WORDS
 from .fuzzy_core.parsing import is_level_word
@@ -183,13 +174,13 @@ OPTIMIZE_MACHINE_INFO_FIELDS: Dict[str, Dict[str, Any]] = {
     },
     # --- 论域上界：位置类参数（注射位置 IL / 计量位置 ML / 储料终止位置 MEL /
     #     VP 切换位置 VPTL）—— 权威源 = 最大注射行程 ----------------------
-    # 【注意】位置类的真实值域远超 RuleKeyword 种子默认域 ⇒ 用经验域会大面积
+    # 位置类的真实值域远超 RuleKeyword 种子默认域 ⇒ 用经验域会大面积
     #    越界，「充填量第一优先」的那组规则会失活。
     #
-    # 【注意】**位置类与压力 / 速度类同构**：判定路径只有一条，差别只在
+    # **位置类与压力 / 速度类同构**：判定路径只有一条，差别只在
     #    「上限取自哪个设备字段」⇒ 本字段只声明上限来源。
     #
-    # 【注意】condition = 「必填」：行程是这组参数判级论域上界的
+    # condition = 「必填」：行程是这组参数判级论域上界的
     #    **唯一**权威源 ⇒ 缺失 ⇒ 判级区间没有上界 ⇒ 「充填量第一优先」的那组
     #    规则失活 ⇒ **报错**（service 层转 400），**不**回落经验论域。
     #    （引擎层仍保留「回落经验论域」分支，但那是**防御性**的：当前值超行程 /
@@ -205,13 +196,57 @@ OPTIMIZE_MACHINE_INFO_FIELDS: Dict[str, Dict[str, Any]] = {
         "type": float,
         "condition": "必填",
     },
+
+    # --- 控制系统能力（最大段数）：段位准入的**设备侧上界** ---
+    #     工艺参数**按段分列**（inj_pres_1..6 / hold_pres_1..5 / brl_temp_1..9 …）⇒
+    #     「这台机最多支持几段」是段位准入的事实依据之一（另一半是本轮启用的
+    #     段数，两者**取交集** ⇒ 段位展开见
+    #     ``services/optimize_chain/segments.py``）。
+    #     缺失（字段为 null）⇒ 该侧**不构成约束** ⇒ 由静态上界兜底，
+    #     不拦人（与 drive_system 同一宽松口径）。
+    "max_injection_stages": {
+        "source_model": "InjectionUnit",
+        "source": "InjectionUnit.max_injection_stages",
+        "attr_name": "max_injection_stages",
+        "desc": "最大注射段数（控制系统能力）；注射段组（注射位置 / 速度 / 压力）"
+                "段位准入的**设备侧上界**",
+        "type": int,
+        "condition": "可选",
+    },
+    "max_holding_stages": {
+        "source_model": "InjectionUnit",
+        "source": "InjectionUnit.max_holding_stages",
+        "attr_name": "max_holding_stages",
+        "desc": "最大保压段数（控制系统能力）；保压段组（保压压力 / 速度 / 时间）"
+                "段位准入的**设备侧上界**",
+        "type": int,
+        "condition": "可选",
+    },
+    "max_metering_stages": {
+        "source_model": "InjectionUnit",
+        "source": "InjectionUnit.max_metering_stages",
+        "attr_name": "max_metering_stages",
+        "desc": "最大计量段数（控制系统能力）；熔胶段组（计量位置 / 压力 / 背压 / "
+                "螺杆转速）段位准入的**设备侧上界**",
+        "type": int,
+        "condition": "可选",
+    },
+    "max_temperature_control_zones": {
+        "source_model": "InjectionUnit",
+        "source": "InjectionUnit.max_temperature_control_zones",
+        "attr_name": "max_temperature_control_zones",
+        "desc": "最大温控区域数（控制系统能力）= **总档数**（第 1 档是喷嘴）；"
+                "料筒温度段组段位准入的**设备侧上界**（段数 = 本值 − 1）",
+        "type": int,
+        "condition": "可选",
+    },
     "max_set_decompression_pressure": {
         "source_model": "InjectionUnit",
         "source": "InjectionUnit.max_set_decompression_pressure",
         "attr_name": "max_set_decompression_pressure",
         "desc": "最大可设定松退压力（HMI 界面值）；松退压力类**推荐值物理天花板**"
                 "（工艺侧无对应可调参数，不参与裁剪）"
-                "；也不参与判级论域（无对应规则参数族）⇒ 保持可选",
+                "；也不参与判级论域（无对应规则参数组）⇒ 保持可选",
         "type": float,
         "condition": "可选",
     },
@@ -314,7 +349,7 @@ OPTIMIZE_POLYMER_INFO_FIELDS: Dict[str, Dict[str, Any]] = {
 #    冷却时间 ∝ 最大壁厚²（Fourier 热扩散）⇒ 没有壁厚就没有冷却时间的判级基准
 #    （见 :func:`resolve_product_limits`）。
 #
-# 【注意】**制品级字段来自 Mold 下的关联表**（不是 Mold 主表）：
+# **制品级字段来自 Mold 下的关联表**（不是 Mold 主表）：
 #    ``GatingSystem``（流道）→ ``Cavity``（型腔）→ ``Gate``（浇口）
 #    ⇒ service 层按「逐级取第一个」展开后交给
 #    ``services.shared.spec_extract.extract_mold_info``
@@ -377,6 +412,15 @@ OPTIMIZE_MOLD_INFO_FIELDS: Dict[str, Dict[str, Any]] = {
         "type": float,
         "condition": "可选",
     },
+    "runner_weight": {
+        "source_model": "GatingSystem",
+        "source": "GatingSystem.runner_weight (or estimated_runner_weight)",
+        "attr_name": "runner_weight",
+        "desc": "流道重量 [g]；**保压时间推导的原料**（流道修正因子的判据）；"
+                "缺值 ⇒ 回落到预估流道重量（见 spec_extract.extract_mold_info）",
+        "type": float,
+        "condition": "可选",
+    },
     "runner_type": {
         "source_model": "GatingSystem",
         "source": "GatingSystem.runner_type",
@@ -407,11 +451,11 @@ OPTIMIZE_MOLD_INFO_FIELDS: Dict[str, Dict[str, Any]] = {
 # 且有两个字段是**条件必填** —— DEFECTFREE（无缺陷）时前端不展示
 # 程度/位置输入框，这两项免校验。
 #
-# 【注意】「条件必填」用 condition_when 的 `keyword_name__nin` 表达：
+# 「条件必填」用 condition_when 的 `keyword_name__nin` 表达：
 #   `eval_condition_when` 只在**同一个 info_dict 内**求值 ⇒ 列表项天然成立
 #   （每项在自己的 dict 里评估自己的 keyword_name）。
 #
-# 【注意】校验口径与**算法的消费口径对齐**（每一条都有算法侧的理由）：
+# 校验口径与**算法的消费口径对齐**（每一条都有算法侧的理由）：
 #   - keyword_name 必填  —— 查规则的唯一键，缺了必然查不到规则
 #   - level 必填且合法    —— 决定命中哪一套调整方案；非法值放行会导致该缺陷的
 #                           规则被全过滤，对外只会报「无可用规则」，
@@ -430,7 +474,7 @@ def _validate_defect_level_value(value: Any, info_dict: Dict[str, Any]) -> Optio
     返回错误描述（**不含**「第 N 项缺陷」前缀 —— 那是维度名，由机制统一拼）；
     返回 None 表示合法。
 
-    【注意】词表引用 `VALID_DEFECT_LEVEL_WORDS_TEXT`（定义在本文件后段）——
+    词表引用 `VALID_DEFECT_LEVEL_WORDS_TEXT`（定义在本文件后段）——
        函数体在**调用时**才求值全局名，模块加载顺序不影响。
     """
     if is_level_word(value):
@@ -457,7 +501,7 @@ OPTIMIZE_FEEDBACK_FIELDS: Dict[str, Dict[str, Any]] = {
         "value_validator": _validate_defect_level_value,
     },
     "position": {
-        "desc": "缺陷位置",
+        "desc": "缺陷位置（位置编码，如 POS_FILL_3；或用户自定义的现场描述）",
         "type": str,
         "condition": "条件必填",
         "condition_when": {"keyword_name__nin": [DEFECTFREE_KEYWORD_NAME]},
@@ -472,7 +516,7 @@ def audit_feedback_defects(defects: Any, allow_empty: bool = False) -> List[str]
     与 `OptimizeDataValidator.validate` 的三个维度分开审计：**列表项维度**
     每一项各审一份，问题描述带「第 N 项」。
 
-    【注意】返回清单而不是抛异常 —— 对外文案（`BizException`）由 service 层决定，
+    返回清单而不是抛异常 —— 对外文案（`BizException`）由 service 层决定，
     算法层不 import 业务异常（与 `OptimizeDataValidator` 的分工一致）。
 
     Args:
@@ -493,7 +537,7 @@ def audit_feedback_defects(defects: Any, allow_empty: bool = False) -> List[str]
     return issues
 
 
-# 单一数据源：必填集自动从 condition 派生（不手写第二遍，改 condition 即同步）
+# 单一数据源：必填集自动从 condition 派生
 REQUIRED_OPTIMIZE_MACHINE_FIELDS = derive_required_fields(OPTIMIZE_MACHINE_INFO_FIELDS)
 REQUIRED_OPTIMIZE_POLYMER_FIELDS = derive_required_fields(OPTIMIZE_POLYMER_INFO_FIELDS)
 REQUIRED_OPTIMIZE_MOLD_FIELDS = derive_required_fields(OPTIMIZE_MOLD_INFO_FIELDS)
@@ -552,14 +596,14 @@ class OptimizeDataValidator:
 # 判定集合直接取 fuzzy_core.parsing.ALL_LEVEL_WORDS（= is_level_word 的依据），
 # 不另起一套——两处真相源必然分叉。
 #
-# 【注意】职责边界：接口层只负责「输入是不是合法档位词」，**不**负责
+# 职责边界：接口层只负责「输入是不是合法档位词」，**不**负责
 #   「规则库有没有这一档」。缺陷档位**不用于筛规则**
 #   （library.rules.RuleService.match_defect_name 只比缺陷名，不比档位）——
 #   档位已作为**算法输入**进推理网络，由隶属度表达「越严重越激进」；
 #   5/7 档独有词（very_low 等）在此语义上完全正确，接口层不该拦。
-#   【注意】现网业务已统一收敛到 3 档（RuleKeyword.fuzzy_level 全量 5→3），
-#      但**本表保留 5/7 档词**：它是**接口入参**的合法词集合，收窄会让
-#      历史客户端（仍传 very_low 等）直接 400，而不是降级处理。
+# 现网业务已统一收敛到 3 档（RuleKeyword.fuzzy_level 全量 5→3），
+#   但**本表保留 5/7 档词**：它是**接口入参**的合法词集合，收窄会让
+#   历史客户端（仍传 very_low 等）直接 400，而不是降级处理。
 _LEVEL_WORD_DISPLAY_ORDER = (
     'extremely_low', 'very_low', 'low', 'mid', 'medium',
     'high', 'very_high', 'extremely_high',
@@ -609,11 +653,11 @@ def is_valid_defect_level_word(word: Any) -> bool:
 
 
 def resolve_domain_limits(param_limits: Dict[str, float]) -> Dict[str, float]:
-    """已解析的设备上限表 → {算法参数族: 判级论域上界}。
+    """已解析的设备上限表 → {算法参数组: 判级论域上界}。
 
     **按 service 层送来的表取值**：传进来的表**已经由 service 层
     筛好**（`services/shared/param_limits.py` 的来源清单 ⇒ 业务键区间表 ⇒
-    算法层 `device_limits.to_family_limits` 翻译出的族表）
+    算法层 `device_limits.to_group_limits` 翻译出的组表）
     ⇒ 本函数只做「取值 + 转 float」，**不再自己筛等级**。
 
     ⇒ 「哪些字段参与」的筛选发生在 **service 层**（它才知道哪些字段是必填）：
@@ -622,30 +666,30 @@ def resolve_domain_limits(param_limits: Dict[str, float]) -> Dict[str, float]:
     ⇒ 其余等级（可选 / 推荐）的论域保持 RuleKeyword 默认域
       （range_min / range_max），不动 —— 它们**根本不会进表**。
 
-    【注意】**H1 守卫在引擎层**：设备上限已低于当前设定值时，引擎**不**拿它当
+    **H1 守卫在引擎层**：设备上限已低于当前设定值时，引擎**不**拿它当
     判级上界（保留经验域 + 留痕 ``kept_experience_domain``）——
     见 ``engine.FuzzyEngine._device_limit_below_current``。
 
-    【注意】**与「推荐值裁剪用的那份上限表」同源**：裁剪
+    **与「推荐值裁剪用的那份上限表」同源**：裁剪
     （``engine._apply_machine_limits``）与论域替换（此处）用的是同一张
-    service 送来的表 ⇒ 两者的「哪些族参与」口径天然一致，不会一处改一处不改。
+    service 送来的表 ⇒ 两者的「哪些组参与」口径天然一致，不会一处改一处不改。
 
-    【注意】**上限表由 service 层解析好传入**（`services/shared/param_limits.py`
-    的来源清单 + 算法层 `device_limits.to_family_limits` 的翻译）——
+    **上限表由 service 层解析好传入**（`services/shared/param_limits.py`
+    的来源清单 + 算法层 `device_limits.to_group_limits` 的翻译）——
     算法层不碰 ORM 字段名，也不认「哪个参数配哪个字段」。
 
     Args:
-        param_limits: 设备上限表（键 = 算法参数族 → 上限值），
+        param_limits: 设备上限表（键 = 算法参数组 → 上限值），
             由 service 层从 ``machine_info`` 解析并按必填等级筛选得到。
 
     Returns:
-        {算法参数族: 论域上界}，如 {'IP': 100.0, 'IV': 80.0}
+        {算法参数组: 论域上界}，如 {'IP': 100.0, 'IV': 80.0}
     """
     limits = param_limits or {}
     domain_limits: Dict[str, float] = {}
-    for family, value in limits.items():
+    for group, value in limits.items():
         try:
-            domain_limits[family] = float(value)
+            domain_limits[group] = float(value)
         except (TypeError, ValueError):
             continue
     return domain_limits
@@ -656,10 +700,10 @@ def resolve_domain_limits(param_limits: Dict[str, float]) -> Dict[str, float]:
 # ============================================================================
 # 温度类的权威源是**材料**，不是设备：
 #   - 设备 HMI **不提供**料筒/喷嘴/模具温度的可设上限 ⇒ 温度类没有设备上限字段
-#     （service 层的上限来源清单里没有温度族，也是有原因的）；
+#     （service 层的上限来源清单里没有温度组，也是有原因的）；
 #   - 材料的熔体/模温区间是**物理红线**：超出即降解 / 变色 / 成型不良。
 #
-# 【注意】**只列「整段」温度参数，不列分段温度参数**：
+# **只列「整段」温度参数，不列分段温度参数**：
 #   - `NT` 喷嘴温度 / `BT` 整体料筒温度 / `ET` 下料口温度 = **熔体侧**温度
 #   - `MT` 模具温度 = **模温侧**温度
 #   - `BT1..BT9` / `MT0..MT19` / `HRT0..HRT49` = **分段加热器设定值**，
@@ -667,12 +711,10 @@ def resolve_domain_limits(param_limits: Dict[str, float]) -> Dict[str, float]:
 #     后段本就低于熔体下限）⇒ 材料熔体区间**不是**它们的权威源；
 #     套上去会让后段恒落在论域外 ⇒ 相关规则恒失活（把「可判档」变成「判不出」）。
 #
-# 【注意】为什么用**显式名单**而不是 `RuleKeyword.keyword_type`：
+# 名单用**显式枚举**，不取 `RuleKeyword.keyword_type`：
 #   `keyword_type='temperature'` 覆盖 83 个参数（含 79 个分段），但它
 #   **区分不了熔体侧与模温侧**（`NT` 与 `MT` 的 keyword_type 完全相同），
 #   也区分不了「整段」与「分段」⇒ 用它会把这张表建错。
-#   （`keyword_type` 还要改 `adapters.py` / `profiles.py` / `nets.py` 三个核心文件，
-#   收益为零 ⇒ 不做。）
 TEMPERATURE_DOMAIN_FIELDS: Dict[str, Tuple[str, str]] = {
     # ---- 熔体侧（料筒/喷嘴/下料口都测的是熔体温度）----
     "NT": ("min_melt_temp", "max_melt_temp"),   # 喷嘴温度
@@ -693,7 +735,7 @@ def resolve_temperature_limits(
     （设备实测值换论域上界）**分属两套语义**：
     设备回答「机器能设多高」，材料回答「这个料在这个场景下该在什么温度窗口」。
 
-    【注意】**缺权威源不报错、不阻塞**（既定口径：温度类字段的 condition 是「推荐」
+    **缺权威源不报错、不阻塞**（既定口径：温度类字段的 condition 是「推荐」
     不是「必填」）⇒ 缺值 / 区间倒挂 / 非数值 ⇒ **该参数不产出**，
     调用方据此**回落经验域**（`RuleKeyword.range_min/max`）照常推理。
 
@@ -737,7 +779,7 @@ def resolve_temperature_limits(
 #   ⇒ **CT 已接产品域**（见下方 :data:`PRODUCT_DOMAIN_FIELDS`），
 #   **PT / IT / ID 仍回落经验域**（判定不划算，理由见下方产品域常量）。
 #
-# 【注意】**为什么用显式名单而不是 `RuleKeyword.keyword_type`**：
+# 名单用**显式枚举**，不取 `RuleKeyword.keyword_type`：
 #   `keyword_type='time'`（由 ``init_rule_keyword.py::infer_keyword_type``
 #   按「前缀 + 描述」推断）覆盖 **20 个**参数，但其中 9 个
 #   （``SCT0..SCT8`` 阀口开启时间 / ``DTAM`` ``DTBM`` 松退时间 / ``MD`` 储料延迟）
@@ -745,12 +787,12 @@ def resolve_temperature_limits(
 #   ⇒ **根本不参与判级**，标注它们只会让诊断清单变噪。
 #   ⇒ 本表只收「时间类 ∧ **有工艺值来源**」= 11 个（PT0~PT4 / IT / CT / ID）。
 #
-# 【注意】**名单按「族 + 整段」给，不按参数逐个列**：
-#   ``PT`` 是族前缀（保压时间分段 PT0~PT4）；``IT`` / ``CT`` / ``ID`` 是整段。
-#   参数级增删不用改本表（新增 PT5 之类的分段会自动命中 ``PT`` 族）。
+# **名单按「组 + 整段」给，不按参数逐个列**：
+#   ``PT`` 是组前缀（保压时间分段 PT0~PT4）；``IT`` / ``CT`` / ``ID`` 是整段。
+#   参数级增删不用改本表（新增 PT5 之类的分段会自动命中 ``PT`` 组）。
 #
-# 【注意】**时间类的经验域双向错位**：
-#   时间类是**前件引用最多的族**（合计 **329 次**引用）：
+# **时间类的经验域双向错位**：
+#   时间类是**前件引用最多的组**（合计 **329 次**引用）：
 #   ``PT0`` 147 / ``CT`` 93 / ``IT`` 85 / ``PT1`` 4
 #   ⇒ 而时间类的经验域**双向错位**：
 #   ``CT``[0,120] vs 真实 5~9.5（4.2%~7.9% 分位，恒判最低档）；
@@ -769,10 +811,10 @@ TIME_DOMAIN_FIELDS: Dict[str, str] = {
 def is_time_domain_field(param_name: str) -> bool:
     """该参数是否属于**时间类**（仅用于诊断标注，不参与论域替换）。
 
-    【注意】**两级匹配**（时间类既有分段也有整段，与位置类同形）：
+    **两级匹配**（时间类既有分段也有整段，与位置类同形）：
     - 整段参数（``CT`` / ``IT`` / ``ID``）→ **精确匹配**；
-    - 分段参数（``PT0``~``PT4``）→ **族前缀匹配**
-      （族前缀由 :func:`param_family` 的正则取 ⇒ 命名规则仍是单一真相源）。
+    - 分段参数（``PT0``~``PT4``）→ **组前缀匹配**
+      （组前缀由 :func:`param_group` 的正则取 ⇒ 命名规则仍是单一真相源）。
 
     Args:
         param_name: 算法侧参数名（如 'PT0' / 'CT' / 'IV0'）
@@ -784,10 +826,10 @@ def is_time_domain_field(param_name: str) -> bool:
         return False
     if param_name in TIME_DOMAIN_FIELDS:
         return True
-    family = param_family(param_name)
-    if family is None:
+    group = param_group(param_name)
+    if group is None:
         return False
-    return family in TIME_DOMAIN_FIELDS
+    return group in TIME_DOMAIN_FIELDS
 
 
 # ============================================================================
@@ -799,17 +841,17 @@ def is_time_domain_field(param_name: str) -> bool:
 # **中立层** ``algorithms/common/material_physics.py`` ⇒ 两个算法包共用同一份常量，
 # 不会出现「专家推导的初值」与「模糊判级的坐标轴」两套口径。
 #
-# 【注意】**本轮只接 CT 一个参数**（实测判定，其余三个不做）：
+# **本轮只接 CT 一个参数**（实测判定，其余三个不做）：
 #   - ``PT``（保压时间）：接产品域后**区分度恶化**（66.7% → 98.1%），
 #     只换来可判率 75.9% → 100% ⇒ 不划算；
 #   - ``IT``（注射时间）：缺可靠的产品级基准（充填时间还要流长 + 流量）；
 #   - ``ID``（注射延迟时间）：真实值 54/54 全为 0.20 ⇒ 任何论域都恒判同档
 #     ⇒ 数学上无解。
 #
-# 【注意】**下界统一取 0**（与位置类同口径）：时间类的经验下界是**档位语义**、
+# **下界统一取 0**（与位置类同口径）：时间类的经验下界是**档位语义**、
 #   不是物理下限 ⇒ 冷却时间 0 有物理意义（不冷却）。
 #
-# 【注意】**上界 = 「刚好冷却到位」的物理时间**，不是设备天花板：
+# **上界 = 「刚好冷却到位」的物理时间**，不是设备天花板：
 #   冷却时间没有机台可设上限（机台 HMI 不提供）⇒ 设备域只对**机台能设上限的
 #   参数**（压力 / 速度 / 转速 / 位置）有意义 ⇒ 产品域与设备域**语义不同、
 #   不可混用**。
@@ -832,11 +874,11 @@ def resolve_product_limits(
     材料回答「这个料该在什么温度窗口」，设备回答「这台机器最多能设到多少」，
     产品回答「这个件该冷却多久」。
 
-    【注意】**缺权威源不报错、不阻塞**（既定口径：制品级字段的 condition 是「可选」
+    **缺权威源不报错、不阻塞**（既定口径：制品级字段的 condition 是「可选」
     而不是「必填」）⇒ 缺壁厚 / 非数值 / 非正数 ⇒ **该参数不产出**，
     调用方据此**回落经验域**（`RuleKeyword.range_min/max`）照常推理。
 
-    【注意】**材料大类识别不出 ⇒ 用默认系数**（`DEFAULT_COOL_FACTOR`），不报错 ——
+    **材料大类识别不出 ⇒ 用默认系数**（`DEFAULT_COOL_FACTOR`），不报错 ——
     与专家引擎 `family_cool_factor_map.get(family, default_cool_factor)` 口径一致；
     **留痕由调用方（engine）负责**（诊断标 ``product_family_unknown``）。
 
@@ -871,40 +913,10 @@ def resolve_product_limits(
 # TODO（论域改造时一并处理）：
 # 1. 温度类字段升级为「条件必填」：需先让 field_contract 支持从外部注入触发上下文
 #    （如 context["involved_params"]），再按本次是否涉及温度参数决定等级。
-#    【注意】温度类**没有设备上限字段**（HMI 不提供料筒/喷嘴/模具温度的可设上限），
+#    温度类**没有设备上限字段**（HMI 不提供料筒/喷嘴/模具温度的可设上限），
 #    所以它们的论域**改取材料温度区间**（见 `resolve_temperature_limits`），
 #    不再依赖 RuleKeyword 经验域。
 # 2. engine.py 的 keyword 兜底分支读本维度的 max_set_*：
 #    必须用设备值，设备值没有就报错；判级反映本机真实能力边界是预期行为。
 #    max_set_* 同时承担判级论域上界 + 推荐值物理天花板两个角色，同源不冲突。
 
-
-__all__ = [
-    # 字段定义
-    "OPTIMIZE_MACHINE_INFO_FIELDS",
-    "OPTIMIZE_POLYMER_INFO_FIELDS",
-    "OPTIMIZE_MOLD_INFO_FIELDS",
-    # 派生（自动从 condition 推导）
-    "REQUIRED_OPTIMIZE_MACHINE_FIELDS",
-    "REQUIRED_OPTIMIZE_POLYMER_FIELDS",
-    "REQUIRED_OPTIMIZE_MOLD_FIELDS",
-    # 校验
-    "OptimizeDataValidator",
-    # 缺陷程度词表契约
-    "VALID_DEFECT_LEVEL_WORDS",
-    "VALID_DEFECT_LEVEL_WORDS_TEXT",
-    "is_valid_defect_level_word",
-    # 机台物理上限（推荐值裁剪）—— 算法层只做查表，来源声明与取值在 service 层
-    "param_family",
-    # 判级论域上界（必填等级字段：用设备实测值替换论域上界）
-    "resolve_domain_limits",
-    # 温度类判级论域（权威源 = 材料温度区间）
-    "TEMPERATURE_DOMAIN_FIELDS",
-    "resolve_temperature_limits",
-    # 时间类（CT 已接产品域；PT / IT / ID 回落经验域）
-    "TIME_DOMAIN_FIELDS",
-    "is_time_domain_field",
-    # 产品类判级论域（权威源 = 制品级物理推导基准）
-    "PRODUCT_DOMAIN_FIELDS",
-    "resolve_product_limits",
-]

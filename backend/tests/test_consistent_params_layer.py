@@ -14,12 +14,20 @@
 
 import pytest
 
+from process.services.optimize_chain.anchors import BRT_GROUP_MODE, HOLDING_ENABLE_MODE
 from process.services.optimize_chain.consistent_params import (
     apply_mel_targets,
+    build_adjusted_params,
     build_consistent_params,
     diff_numeric_fields,
     propagate,
+    resolve_brl_temp_group,
+    resolve_holding_enable,
     resolve_mel_target,
+)
+from process.services.optimize_chain.decide_adjustment import (
+    AdjustmentScheme,
+    StrategyDecision,
 )
 
 
@@ -106,6 +114,16 @@ def test_injection_time_change_yields_to_speed_freedom():
     assert result.superseded_fields == {'inj_t': 'inj_spd_1'}
     # 让位 = 不生效：值回退为当前值，而不是嘴上说让位却照样用新值
     assert result.values['inj_t'] == pytest.approx(2.0)
+
+
+def test_injection_time_change_keeps_under_time_transfer():
+    """参照系（业务口径）：时间转保压下注射时间是控制量 ⇒ 不让位给速度。"""
+    params = {'inj_spd_1': 50.0, 'inj_t': 2.0, 'vps_mode': 1}
+
+    result = propagate(params, {'inj_t': 3.0})
+
+    assert result.superseded_fields == {}
+    assert result.values['inj_t'] == pytest.approx(3.0)
 
 
 def test_both_ends_changed_together_keeps_independent_side():
@@ -356,3 +374,167 @@ def test_mel_and_ddam_adjustments_stack_on_metering_position():
     outcome = build_consistent_params(current, previous)
 
     assert outcome.values['met_end_pos'] == pytest.approx(372.29)
+
+# --- 开保压口径（第3层按计划落各段保压时间）--------------------------------
+
+
+def _holding_scheme():
+    """第2层产出的「补保压」方案（口径 = ``holding_enable``）。"""
+    return AdjustmentScheme(
+        selection=StrategyDecision(
+            kept=('hold_t_1',), scenario_code='holding_enable_first',
+        ),
+        target_modes={'hold_t_1': HOLDING_ENABLE_MODE},
+    )
+
+
+def test_holding_enable_mode_lands_each_stage():
+    """参照系（业务口径）：**有计划 ⇒ 各段保压时间按计划落地**。
+
+    目标值不是「现值 + 增量」，而是 expert 规则库**重新推理**出来的保压基线。
+    """
+    baseline = {'hold_stg': 2, 'hold_t_1': 0.0, 'hold_t_2': 0.0}
+    plan = {'hold_stg': 2, 'base_time': 9.6, 'steps': [5.49, 4.11]}
+
+    outcome = build_adjusted_params(
+        baseline, _holding_scheme(), holding_plan=plan,
+    )
+
+    assert outcome.values['hold_t_1'] == pytest.approx(5.49)
+    assert outcome.values['hold_t_2'] == pytest.approx(4.11)
+    assert 'hold_t_1' in outcome.landed
+    assert 'hold_t_2' in outcome.landed
+
+
+def test_holding_enable_mode_without_plan_keeps_fields():
+    """参照系（业务口径）：**没有计划 ⇒ 字段不动**  缺数据不臆造保压时间。"""
+    baseline = {'hold_stg': 1, 'hold_t_1': 0.0}
+
+    outcome = build_adjusted_params(
+        baseline, _holding_scheme(), holding_plan=None,
+    )
+
+    assert outcome.values['hold_t_1'] == pytest.approx(0.0)
+    assert 'hold_t_1' not in outcome.landed
+
+
+def test_resolve_holding_enable_maps_each_stage():
+    """参照系（业务口径）：计划各段  ``hold_t_1````hold_t_N`` 字段名。"""
+    plan = {'hold_stg': 3, 'base_time': 12.0, 'steps': [6.0, 4.0, 2.0]}
+
+    resolved = resolve_holding_enable(plan)
+
+    assert resolved == {'hold_t_1': 6.0, 'hold_t_2': 4.0, 'hold_t_3': 2.0}
+    # 缺计划 / 无分段 ⇒ 解不出来（不臆造）
+    assert resolve_holding_enable(None) is None
+    assert resolve_holding_enable({'steps': []}) is None
+
+
+# --- 料筒温度组口径（整体料筒温度 → 各段）-----------------------------------
+
+
+def _brl_scheme():
+    """第2层产出的「压熔温」方案（口径 = ``brl_temp_group``）。"""
+    return AdjustmentScheme(
+        selection=StrategyDecision(
+            kept=('BT',), scenario_code='burn_first',
+        ),
+        target_values={'BT': -2.0},
+        target_modes={'BT': BRT_GROUP_MODE},
+    )
+
+
+def test_brl_temp_group_expands_to_each_segment():
+    """参照系（业务口径）：**整体料筒温度 ⇒ 各段同量下调**。
+
+    料筒温度呈递进状态 ⇒ 各段**同量**增减 ⇒ 段与段之间的差值保持不变。
+    """
+    baseline = {
+        'brl_temp_stg': 5,          # 5 档 = 喷嘴 1 档 + 料筒 4 段
+        'brl_temp_1': 230.0,
+        'brl_temp_2': 220.0,
+        'brl_temp_3': 210.0,
+        'brl_temp_4': 200.0,
+    }
+
+    outcome = build_adjusted_params(baseline, _brl_scheme())
+
+    assert outcome.values['brl_temp_1'] == pytest.approx(228.0)
+    assert outcome.values['brl_temp_2'] == pytest.approx(218.0)
+    assert outcome.values['brl_temp_3'] == pytest.approx(208.0)
+    assert outcome.values['brl_temp_4'] == pytest.approx(198.0)
+    # 递进差值保持不变（料筒温度自前向后**递减**）
+    assert outcome.values['brl_temp_1'] - outcome.values['brl_temp_2'] == pytest.approx(10.0)
+    assert outcome.values['brl_temp_3'] - outcome.values['brl_temp_4'] == pytest.approx(10.0)
+    # 表外字段本身不落库（它没有参数列）
+    assert 'BT' not in outcome.values
+    assert set(outcome.landed) == {
+        'brl_temp_1', 'brl_temp_2', 'brl_temp_3', 'brl_temp_4',
+    }
+
+
+def test_brl_temp_group_respects_stage_count():
+    """参照系（回落口径）：**只改实际配置的段** —— 档数之外的段不动。
+
+    ``brl_temp_stg`` 是**总档数**（第 1 档是喷嘴）⇒ 料筒段数 = 总档数 − 1。
+    """
+    baseline = {
+        'brl_temp_stg': 4,          # 4 档 = 喷嘴 1 档 + 料筒 3 段
+        'brl_temp_1': 230.0,
+        'brl_temp_2': 220.0,
+        'brl_temp_3': 210.0,
+        'brl_temp_4': 200.0,        # 不在配置范围内
+    }
+
+    outcome = build_adjusted_params(baseline, _brl_scheme())
+
+    assert outcome.values['brl_temp_3'] == pytest.approx(208.0)
+    assert outcome.values['brl_temp_4'] == pytest.approx(200.0)
+    assert 'brl_temp_4' not in outcome.landed
+
+
+def test_brl_temp_group_does_not_invent_missing_segment():
+    """参照系（回落口径）：**缺值不臆造** —— 没设过的段不是调机对象。"""
+    baseline = {
+        'brl_temp_stg': 5,
+        'brl_temp_1': 230.0,
+        'brl_temp_2': 220.0,
+        # brl_temp_3 / brl_temp_4 没设过
+    }
+
+    outcome = build_adjusted_params(baseline, _brl_scheme())
+
+    assert outcome.values['brl_temp_1'] == pytest.approx(228.0)
+    assert outcome.values['brl_temp_2'] == pytest.approx(218.0)
+    assert 'brl_temp_3' not in outcome.values
+    assert 'brl_temp_4' not in outcome.values
+    assert set(outcome.landed) == {'brl_temp_1', 'brl_temp_2'}
+
+
+def test_brl_temp_group_without_any_segment_lands_nothing():
+    """参照系（回落口径）：**没有可改的段 ⇒ 一个字段都不动**。"""
+    baseline = {'brl_temp_stg': 3}
+
+    outcome = build_adjusted_params(baseline, _brl_scheme())
+
+    assert outcome.landed == ()
+    assert outcome.values == baseline
+
+
+def test_resolve_brl_temp_group_returns_amount_as_delta():
+    """参照系（业务口径）：**整体料筒温度的值是调整量本身**。
+
+    它在工艺参数表里没有对应列 ⇒ 引擎侧没有现值 ⇒ 引擎给的数就是调整量
+    ⇒ 本层把它当「调整量」展开，不是「各段都设成这个值」。
+    """
+    params = {
+        'brl_temp_stg': 5,
+        'brl_temp_1': 230.0,
+        'brl_temp_2': 220.0,
+    }
+
+    resolved = resolve_brl_temp_group(params, -2.0)
+
+    assert resolved == {'brl_temp_1': 228.0, 'brl_temp_2': 218.0}
+    # 调整量不可解析 ⇒ 解不出来（不臆造）
+    assert resolve_brl_temp_group(params, None) == {}
