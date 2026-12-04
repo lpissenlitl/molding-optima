@@ -76,6 +76,7 @@ export function listRuleKeywords(params?: {
   page_size?: number
   name?: string
   keyword_type?: string
+  category?: string
 }): Promise<PageResult<RuleKeyword>> {
   return request({
     url: '/api/processes/rules/keywords/',

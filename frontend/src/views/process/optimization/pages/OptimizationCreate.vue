@@ -452,7 +452,7 @@ const initial_loading = ref(false)
 const optimize_loading = ref(false)
 const conditionRef = ref<InstanceType<typeof ProcessCondition> | null>(null)
 
-/** 缺陷类 keyword 列表（后端 listRuleKeywords 未支持 category 过滤，前端拉全量后 filter） */
+/** 缺陷类 keyword 列表（后端按 category 精确过滤，不拉参数类与缺陷位置类） */
 const defectKeywords = ref<RuleKeyword[]>([])
 const keywordsLoaded = ref(false)
 
@@ -460,10 +460,10 @@ async function loadDefectKeywords() {
   keywordsLoaded.value = false
   try {
     // 兼容 { data: { items } } 与 { items } 两种响应格式
-    const res = await listRuleKeywords({ page_size: 500 }) as any
+    const res = await listRuleKeywords({ category: 'defect', page_size: 100 }) as any
     const items: RuleKeyword[] = res?.data?.items ?? res?.items ?? []
     defectKeywords.value = items.filter(
-      k => k.category === 'defect' && k.keyword_name !== DEFECTFREE_KEYWORD_NAME,
+      k => k.keyword_name !== DEFECTFREE_KEYWORD_NAME,
     )
   } catch {
     // 拦截器已统一 toast，这里只恢复兜底状态
