@@ -1,4 +1,4 @@
-﻿<!-- MoldList - 模具列表页：BaseTable（列定义/密度切换/列筛选/偏好持久化 view-name="mold_list"）+ 路由跳转编辑新建 + 跨模块入口 moldflow/trial/reservation/resume + 操作列编辑/删除 -->
+﻿<!-- MoldList - 模具列表页：BaseTable（列定义/密度切换/列筛选/偏好持久化 view-name="mold_list"）+ 路由跳转编辑新建 + 操作列编辑/删除 -->
 
 <template>
   <div class="page-stack">
@@ -58,69 +58,6 @@
           {{ row.mold_no }}
         </el-link>
         <span v-else style="color: #c0c4cc;">—</span>
-      </template>
-
-      <!-- 预约列：button 触发跨模块路由 -->
-      <template #cell-reservation="{ row }">
-        <el-button
-          v-if="row.id"
-          type="primary"
-          size="small"
-          round
-          @click="goReservation(row)"
-          :disabled="!hasPermission('add_reservation')"
-        >
-          <AppIcon icon="mdi:calendar-check-outline" style="margin-right: 2px;" />
-          预约
-        </el-button>
-      </template>
-
-      <!-- 模流数据列 -->
-      <template #cell-moldflow_data="{ row }">
-        <el-link
-          v-if="row.id"
-          type="primary"
-          @click="goMoldflow(row)"
-          :disabled="!hasPermission('review_moldflow')"
-        >
-          查看
-        </el-link>
-      </template>
-
-      <!-- 试模数据列 -->
-      <template #cell-trial_data="{ row }">
-        <el-link
-          v-if="row.id"
-          type="primary"
-          @click="goTrialData(row)"
-          :disabled="!hasPermission('trial_view')"
-        >
-          查看
-        </el-link>
-      </template>
-
-      <!-- 试模履历列 -->
-      <template #cell-trial_resume="{ row }">
-        <el-link
-          v-if="row.id"
-          type="primary"
-          @click="goTrialResume(row)"
-          :disabled="!hasPermission('review_trial_resume')"
-        >
-          查看
-        </el-link>
-      </template>
-
-      <!-- 问题履历列 -->
-      <template #cell-issue_resume="{ row }">
-        <el-link
-          v-if="row.id"
-          type="primary"
-          @click="goIssueResume(row)"
-          :disabled="!hasPermission('review_problem_resume')"
-        >
-          查看
-        </el-link>
       </template>
 
       <!-- 行操作列 -->
@@ -195,19 +132,23 @@ const selected_rows = ref<any[]>([])
 const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '模具编号', prop: 'mold_no', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: true, label: '模具名称', prop: 'mold_name', minWidth: 200, align: 'left', header_align: 'center', sortable: false, tooltip: true, filterable: false },
+  { visible: true, label: '模具类型', prop: 'mold_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '模具类别', prop: 'category', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '制作方式', prop: 'manufacturing_method', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '试模约机', prop: 'reservation', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '模流数据', prop: 'moldflow_data', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '试模数据', prop: 'trial_data', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '试模履历', prop: 'trial_resume', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '问题履历', prop: 'issue_resume', minWidth: 90, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '模具结构', prop: 'structure', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '模腔布局', prop: 'cavity_layout', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: true, label: '注射次数', prop: 'shot_count', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '产品大类', prop: 'product_category', minWidth: 120, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: true, label: '产品中类', prop: 'product_subcategory', minWidth: 120, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '产品小类', prop: 'product_model', minWidth: 120, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '注塑周期[s]', prop: 'target_cycle_time', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: true, label: '推荐吨位[Ton]', prop: 'recommended_tonnage', minWidth: 150, align: 'center', sortable: true, tooltip: false, filterable: false },
+  { visible: true, label: '最小锁模力[Ton]', prop: 'min_clamping_force', minWidth: 140, align: 'center', sortable: false, tooltip: false, filterable: false },
+  // 结构与工艺参数列（默认隐藏，可在列筛选中开启）
+  { visible: false, label: '取件方式', prop: 'part_removal_action', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: false, label: '开模行程[mm]', prop: 'recommended_opening_stroke', minWidth: 130, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: false, label: '流道分离距离[mm]', prop: 'runner_separation_distance', minWidth: 150, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: false, label: '吊装类型', prop: 'handling_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
   // 尺寸列（默认隐藏）
   { visible: false, label: '模具长度[mm]', prop: 'mold_length', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: false, label: '模具宽度[mm]', prop: 'mold_width', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
@@ -312,26 +253,6 @@ async function batchDelete() {
   } catch {
     // 拦截器已统一 toast
   }
-}
-
-// 跨模块链接（保留 mold 现状的所有跨模块入口）
-function goReservation(row: any) {
-  router.push({ path: '/schedule/reservation/create', query: { mold_id: row.id } })
-}
-function goMoldflow(row: any) {
-  router.push({
-    path: '/mold/moldflow/report',
-    query: { mold_id: row.id, mold_no: row.mold_no, category: row.category },
-  })
-}
-function goTrialData(row: any) {
-  router.push({ path: '/mold-trial/workflow', query: { mold_id: row.id } })
-}
-function goTrialResume(row: any) {
-  router.push({ path: '/mold/resume/trial', query: { mold_id: row.id } })
-}
-function goIssueResume(row: any) {
-  router.push({ path: '/mold/resume/issue', query: { mold_id: row.id } })
 }
 
 // 生命周期
