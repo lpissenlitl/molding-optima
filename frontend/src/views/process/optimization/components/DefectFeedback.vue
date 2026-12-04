@@ -258,8 +258,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, defineAsyncComponent, h, reactive, ref, watch } from 'vue'
+import { ElMessage, ElSkeleton } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
 import type { RuleKeyword } from '@/types/rule'
 import type { DefectFeedbackData, TuningResult } from '@/types/optimization'
@@ -271,7 +271,12 @@ import {
   isKnownDefectPosition,
   sortDefectsByCommon,
 } from '@/constants/defect-const'
-import ModelPicker from '@/components/three/ModelPicker.vue'
+/** 模型选点组件异步加载：其依赖 three.js 体积大，静态引入会拖慢本页面首屏 */
+const ModelPicker = defineAsyncComponent({
+  loader: () => import('@/components/three/ModelPicker.vue'),
+  loadingComponent: () => h('div', { class: 'model-picker-loading' }, [h(ElSkeleton, { rows: 6, animated: true })]),
+  delay: 200,
+})
 
 const MAX_DEFECT_COUNT = 5
 
@@ -634,5 +639,10 @@ function makeModelPickerHandler(defect: DefectItem) {
   justify-content: flex-start;
   margin: 8px 0 0;
   padding: 0;
+}
+
+/** 模型选点异步加载占位：保持与实际控件接近的高度，避免 tab 内容区塌陷 */
+.model-picker-loading {
+  min-height: 240px;
 }
 </style>
