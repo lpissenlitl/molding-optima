@@ -288,7 +288,7 @@ class FuzzyEngine(AlgorithmBase):
         result = filter_unchanged(result)
 
         # 把诊断容器移交给实例槽位 ⇒ 请求返回后仍能读到本次诊断
-        # （`tests/fuzzy_kernel/_snapshot_core.py` 与 `_verify_e2_offline.py` 依赖这个约定）。
+        # （`tests/fuzzy_kernel/_snapshot_core.py` 与 `tests/guards/verify_e2_offline.py` 依赖这个约定）。
         self._last_diag = diag
         return result
 

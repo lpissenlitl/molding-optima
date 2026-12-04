@@ -120,7 +120,7 @@ MBP0   met_back_pres_1               5.0 6.16369649146612   0.041337  increase
 
 3. **数据源可替换**
    `run_demo.py` 里的 `CaseRepository` 实现 `AlgorithmResourceRepository` 协议 ——
-   引擎本来就支持注入数据源，离线只是换了个实现（`tests/_verify_e2_offline.py`
+   引擎本来就支持注入数据源，离线只是换了个实现（`tests/guards/verify_e2_offline.py`
    里已有同款先例）。
 
 ## 怎么更新 / 新增案例
@@ -187,7 +187,7 @@ MBP0   met_back_pres_1               5.0 6.16369649146612   0.041337  increase
 | **本目录** | 业务视角：真实案例输入 + 期望输出 | `process/algorithms/fuzzy/examples/` |
 | 纯内核 pytest | 算法数值路径的单元测试（无需 DB） | `process/algorithms/fuzzy/fuzzy_core/tests/` |
 | 回归对拍脚本 | 改前/改后副本的等价性证明 + 黄金快照 | `tests/fuzzy_kernel/_snapshot_core.py`、`tests/fuzzy_kernel/_golden_M1.json` |
-| 离线边界验证 | 脏规则隔离、DB 故障降级 | `tests/_verify_e2_offline.py` |
+| 离线边界验证 | 脏规则隔离、DB 故障降级 | `tests/guards/verify_e2_offline.py` |
 | 规则库全量快照 | 规则/关键词的完整导出（非案例切片） | `_data/*.json` |
 
 ⚠️ 本目录的 runner **没有**接进 pytest（默认不新增测试用例）。

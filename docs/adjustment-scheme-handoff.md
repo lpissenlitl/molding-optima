@@ -259,7 +259,7 @@ backend/process/services/optimize_chain/
 - **T14 = 「保压未开启」落场景守卫**（走 B）⇒ `optimize_chain/guards.py::holding_disabled` + `ScenarioStrategy.guard`（`shrinking_first` 已挂）；
 - **保压候选处置**（`guards.py::holding_veto` → 裁决层 `yield_criteria` 的 `YIELD_UNLANDABLE` 类让位）—— **已完成**；
 - **T12 = 初始化默认不带保压**（2026-11-30）⇒ 开关落在 `process_set.with_holding`（可选键，缺省不带 ⇒ 前端不传即默认行为）；默认不产保压时间（各段 `hold_t_*` 显式写 0），**保压压力 / 速度照常产出**；
-- **T12 的 API 边界已补**（2026-11-30）⇒ ⚠️ `ProcessSetSchema` **必须登记** `with_holding` —— `BaseSchema` 的 `extra="ignore"` 会**静默丢弃**未登记的键（不报错、不生效）⇒ 已在 `schemas/initialization.py` 登记（`Optional[bool]`，默认 `False`）+ `tests/test_holding_switch_api.py` 钉死三态；
+- **T12 的 API 边界已补**（2026-11-30）⇒ ⚠️ `ProcessSetSchema` **必须登记** `with_holding` —— `BaseSchema` 的 `extra="ignore"` 会**静默丢弃**未登记的键（不报错、不生效）⇒ 已在 `schemas/initialization.py` 登记（`Optional[bool]`，默认 `False`）+ `tests/pytest/test_holding_switch_api.py` 钉死三态；
 - **T15 的定位已修正**（2026-11-30 用户口径）⇒ 表 A **不是必补的中间层**：「现象 → 场景」两层跳本身是合法策略形态，**策略可繁可简**，差别在**场景适配度** ⇒ 表 A 的实质是**场景清单的增补依据**；**重点上调到第 3 步（思维链 + 螺旋）** ⇒ 第 2 步**不阻塞**第 3 步（详见 `adjustment-scheme-design.md` §12.11）。
 
 ⇒ **下一轮主线**：**第 3 步（思维链 + 螺旋）** —— 三态转移 + 四类回撤判据（T16）。

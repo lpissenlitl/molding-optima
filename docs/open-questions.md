@@ -120,7 +120,7 @@ L3（及 L2 / L4 / 底座 `anchors` / 配套 `defect_selection`）属**优化链
   已有参数 ⇒ 没有「算法算出来的初值」⇒ 无初值可判；
 - 实测（真实 expert 推理，6 个场景）：**设定值类 0 项越限** ⇒ 不会误拒；
   位置类仅「500g 冷流道」命中 4 项 ⇒ 属**既有行为**，非本次新增；
-- 护栏：`backend/tests/test_initialize_over_limit_guard.py`（9 条）。
+- 护栏：`backend/tests/pytest/test_initialize_over_limit_guard.py`（9 条）。
 
 ⇒ **同批附带（第二批）**：**设备能力字段命名统一到 ORM 真名**（用户口径：
 「算法是独立单元，specs 各自独立，公共的只是校验方法」⇒ **真相源 = ORM**，
@@ -133,7 +133,7 @@ L3（及 L2 / L4 / 底座 `anchors` / 配套 `defect_selection`）属**优化链
   被 pydantic `extra="ignore"` **静默丢弃**，直到专家契约校验报「缺失」才暴露
   ⇒ 现初始化接口能承载**专家契约的全部必填上限字段**（护栏按「⊇ 必填集」断言，
   **不要求两条 API 字段集合相等**）；
-- 护栏测试 `backend/tests/test_spec_contract_alignment.py`（7 例）只护三件各线独立
+- 护栏测试 `backend/tests/pytest/test_spec_contract_alignment.py`（7 例）只护三件各线独立
   成立的事：① 一份 spec 内 `key == attr_name`；② `attr_name` 是 ORM 真实属性；
   ③ 对外 schema ⊇ 对应算法契约的必填集。**刻意不护**：expert 与 fuzzy 的字段集合
   相同（那是各自取舍，拉平即耦合）；

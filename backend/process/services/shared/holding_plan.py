@@ -35,7 +35,7 @@ def build_holding_plan(
 
     **不查规则库**：保压时间的全部修正系数都走算式内置默认
     （expert 规则库当前只有无条件规则，对保压时间无数值影响）。
-    「计划各段 == 初始化各段」的护栏（``tests/test_holding_plan.py``）守着这条
+    「计划各段 == 初始化各段」的护栏（``tests/pytest/test_holding_plan.py``）守着这条
     口径 —— 将来规则库若长出带条件的保压规则，该护栏会立即报警。
 
     Args:

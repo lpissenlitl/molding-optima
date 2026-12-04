@@ -287,10 +287,10 @@
 
 | 文件 | 类型 | 覆盖 |
 |---|---|---|
-| `backend/tests/test_archive_versions.py` | pytest（`@pytest.mark.django_db`，事务回滚） | 追加版本后指针 / `seq_idx` / `parent` / `change_note` 正确、`changed_fields` 摘要、跨档案基准被拒、历史版覆盖抛 39 号错误、当前版覆盖成功、血缘三情形（跨 condition / 无源头 / 源软删占位）、`create_condition(parent_parameter_id=…)`、`create_condition_from_version` 的 `origin_type`、指针为空或指向软删行时取参回落 |
-| `backend/tests/test_tuning_archive.py` | pytest（`@pytest.mark.django_db`，事务回滚） | 合格轮次归档成功（独立档案 / `origin_type=tuning_archive` / 编号自动生成 / 指针指向链首）、首版沿用源轮次落库值 + 血缘 parent、不合格被拒 / pending 被拒 / 无评价被拒 / 源不存在被拒、归档不影响原调机 condition、归档档进档案列表而调机建档记录仍被排除 |
+| `backend/tests/pytest/test_archive_versions.py` | pytest（`@pytest.mark.django_db`，事务回滚） | 追加版本后指针 / `seq_idx` / `parent` / `change_note` 正确、`changed_fields` 摘要、跨档案基准被拒、历史版覆盖抛 39 号错误、当前版覆盖成功、血缘三情形（跨 condition / 无源头 / 源软删占位）、`create_condition(parent_parameter_id=…)`、`create_condition_from_version` 的 `origin_type`、指针为空或指向软删行时取参回落 |
+| `backend/tests/pytest/test_tuning_archive.py` | pytest（`@pytest.mark.django_db`，事务回滚） | 合格轮次归档成功（独立档案 / `origin_type=tuning_archive` / 编号自动生成 / 指针指向链首）、首版沿用源轮次落库值 + 血缘 parent、不合格被拒 / pending 被拒 / 无评价被拒 / 源不存在被拒、归档不影响原调机 condition、归档档进档案列表而调机建档记录仍被排除 |
 
 ```bash
 cd backend
-python -m pytest tests/test_archive_versions.py tests/test_tuning_archive.py -q
+python -m pytest tests/pytest/test_archive_versions.py tests/pytest/test_tuning_archive.py -q
 ```

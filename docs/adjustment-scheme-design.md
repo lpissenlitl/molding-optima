@@ -1046,7 +1046,7 @@ hold_time = max(hold_time_min, min(raw, family_hold_time_max))
 | 项 | 内容 |
 |---|---|
 | **开关位置** | `process_set.with_holding`（**可选键**，缺省 = 不带）⇒ 前端不传即默认行为；**API 侧已在 `ProcessSetSchema` 登记**（`Optional[bool]`，默认 `False`）⇒ 显式传 `true` 才带保压 |
-| **API 边界** | ⚠️ `ProcessSetSchema` **必须登记**该键 —— `BaseSchema` 的 `extra="ignore"` 会**静默丢弃**未登记的键（不报错、不生效）⇒ 已登记于 `schemas/initialization.py` + `tests/test_holding_switch_api.py` 钉死三态（传 `true` / 传 `false` / 不传） |
+| **API 边界** | ⚠️ `ProcessSetSchema` **必须登记**该键 —— `BaseSchema` 的 `extra="ignore"` 会**静默丢弃**未登记的键（不报错、不生效）⇒ 已登记于 `schemas/initialization.py` + `tests/pytest/test_holding_switch_api.py` 钉死三态（传 `true` / 传 `false` / 不传） |
 | **默认行为** | 不传 ⇒ **不产保压时间** ⇒ 各段 `hold_t_*` **显式写 0**（= 保压未开启，§12.2 判据天然成立） |
 | **压力 / 速度** | **照常产出**（保压没开不代表将来不开 ⇒ 压力/速度先备着，将来开保压只需给时间） |
 | **落点** | `algorithms/expert/process_set.py`（字段登记 + 默认值 `False`）<br>`algorithms/expert/algorithm_engine.py`（保压时间推导前置开关） |
@@ -1157,7 +1157,7 @@ hold_time = max(hold_time_min, min(raw, family_hold_time_max))
 |---|---|
 | **全仓回归** | `pytest -q` **339 passed**（= 实施前 326 + 本轮新增 13 ⇒ **零回归**） |
 | **初始化侧数值不变** | `verify_hold_time_smoke.py` **20 / 0**；`verify_hold_velo_smoke.py` **21 / 0**（批次 1 的「数值逐位不变」验收） |
-| **两侧数值一致** | `tests/test_holding_plan.py`：**optimize 口径的三维上下文 ⇒ 优化链路的保压计划各段 == 初始化（`with_holding=true`）各段**（逐位相同，2 段 / 单段 / 段数越界回落三例） |
+| **两侧数值一致** | `tests/pytest/test_holding_plan.py`：**optimize 口径的三维上下文 ⇒ 优化链路的保压计划各段 == 初始化（`with_holding=true`）各段**（逐位相同，2 段 / 单段 / 段数越界回落三例） |
 | **计划不可得 ⇒ 不臆造** | 缺壁厚 / 缺推荐模温 / 空原料 ⇒ 计划为 `None`（3 例） |
 | **L2 裁决** | 保压未开启 ⇒ 命中 `holding_enable_first`；保压已开启 ⇒ 仍命中 `shrinking_first`；无计划 ⇒ 场景不适用；`hold_t_1` 不被 veto（4 例） |
 | **L3 落地** | 有计划 ⇒ `hold_t_1..N` 被写；无计划 ⇒ 一个字段都不动（3 例） |

@@ -3,20 +3,32 @@
 跨模块的冒烟 / 接口对接 / 契约护栏。各模块自己的单元测试仍**就近**放在子包下
 （`masterdata/tests/`、`process/algorithms/expert/tests/`、`process/algorithms/fuzzy/fuzzy_core/tests/`）。
 
+## 目录结构
+
+```
+backend/tests/
+├── pytest/       # pytest 用例（test_*.py），pytest 自动收集
+├── guards/       # 独立护栏脚本（verify_*.py）与一次性取证脚本（probe_*.py），pytest 不收集
+├── fuzzy_kernel/ # 快照对拍工具
+└── README.md
+```
+
+**判断新文件放哪个目录**：按前缀归类，见下表。
+
 ## 三类文件（前缀 = 生命周期承诺）
 
-| 前缀 | 角色 | pytest 收集 | 生命周期 |
-|---|---|---|---|
-| `test_*.py` | **pytest 用例** | ✅ 自动收集 | 长期回归资产 |
-| `_verify_*.py` | **独立护栏脚本** | ❌ 不收集 | 长期回归资产 |
-| `verify_*.py` | **一次性取证脚本** | ❌ 不收集 | **用完即删** |
+| 前缀 | 角色 | 目录 | pytest 收集 | 生命周期 |
+|---|---|---|---|---|
+| `test_*.py` | **pytest 用例** | `pytest/` | ✅ 自动收集 | 长期回归资产 |
+| `verify_*.py` | **独立护栏脚本** | `guards/` | ❌ 不收集 | 长期回归资产 |
+| `probe_*.py` | **一次性取证脚本** | `guards/` | ❌ 不收集 | **用完即删** |
 
-**为什么 `_verify_` 前缀不能改成 `test_`**：这些脚本的断言走自带收集器 + 退出码，
+**为什么 `verify_` 前缀不能改成 `test_`**：这些脚本的断言走自带收集器 + 退出码，
 **不抛 pytest 异常** ⇒ 改成 `test_` 前缀后，pytest 会把「断言值不对」也报成 PASS ⇒ **假绿**。
 
 **判断新文件该归哪类**：看断言**钉的是什么**
-- 钉**生产契约** ⇒ 长期资产（`test_` 或 `_verify_`）
-- 钉**某次改造的中间态 / 修复前的失败症状** ⇒ 一次性（`verify_`，用完即删）
+- 钉**生产契约** ⇒ 长期资产（`test_` 或 `verify_`）
+- 钉**某次改造的中间态 / 修复前的失败症状** ⇒ 一次性（`probe_`，用完即删）
 
 ---
 
@@ -63,20 +75,21 @@
 
 ---
 
-## 二、独立护栏脚本（`_verify_*.py`）
+## 二、独立护栏脚本（`guards/verify_*.py`）
 
 pytest **不**收集，需手动跑（退出码即结果）。
 
 | 文件 | 用途 | 前提 |
 |---|---|---|
-| `_verify_fuzzy_algo_db.py` | 规则层连库端到端复验（止步 `build_rule_objects`） | **需要真实 DB** |
-| `_verify_e2_offline.py` | 离线契约验证（脏规则隔离、DB 故障降级） | 无 |
-| `_verify_zero_dep.py` | 零依赖不变量检查 | 无 |
-| `_verify_expert_smoke.py` | 专家引擎 smoke 批量 runner | 无 |
+| `verify_fuzzy_algo_db.py` | 规则层连库端到端复验（止步 `build_rule_objects`） | **需要真实 DB** |
+| `verify_transplant_save.py` | 工艺移植落库链路复验（原子性、回滚、人工修正、越权、非法入参） | **需要真实 DB** |
+| `verify_e2_offline.py` | 离线契约验证（脏规则隔离、DB 故障降级） | 无 |
+| `verify_zero_dep.py` | 零依赖不变量检查 | 无 |
+| `verify_expert_smoke.py` | 专家引擎 smoke 批量 runner | 无 |
 
 ```powershell
 cd backend
-..\.venv\Scripts\python.exe tests\_verify_zero_dep.py
+..\.venv\Scripts\python.exe tests\guards\verify_zero_dep.py
 ```
 
 ---
@@ -100,20 +113,19 @@ cd backend
 ```powershell
 cd backend
 set PYTHONPATH=.
-set DJANGO_SETTINGS_MODULE=_moldx.settings
 
 # 全部 pytest 用例
 ..\.venv\Scripts\python.exe -m pytest tests -q
 
 # 单个文件
-..\.venv\Scripts\python.exe -m pytest tests/test_qualified_flow.py -q
+..\.venv\Scripts\python.exe -m pytest tests/pytest/test_qualified_flow.py -q
 
 # 独立护栏脚本
-..\.venv\Scripts\python.exe tests\_verify_zero_dep.py
+..\.venv\Scripts\python.exe tests\guards\verify_zero_dep.py
 ```
 
 【注意】仓库**没有** `pytest.ini` / `conftest.py` ⇒
-- ``DJANGO_SETTINGS_MODULE`` **必须**在命令行设（否则收集期报 ``ImproperlyConfigured``）——
-  新写的测试文件会自建 ``django.setup()``，但并非每个文件都这么做；
-- pytest-django 未启用 ⇒ 用例里访问 DB 会被拦（``Database access not allowed``）
-  ⇒ 需要连库的检查一律走 `_verify_*.py` 脚本。
+- 用例都自建 ``django.setup()`` ⇒ 不设 ``DJANGO_SETTINGS_MODULE`` 也能跑通；
+  但**设上它**会启用 pytest-django 的 DB blocker ⇒ 未标 ``@pytest.mark.django_db``
+  的连库用例会被拦（``Database access not allowed``）⇒ **跑全量时不要设**；
+- 需要连库的检查一律走 `guards/verify_*.py` 脚本。

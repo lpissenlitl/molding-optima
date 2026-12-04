@@ -226,11 +226,11 @@ build_consistent_params → quantize_params（2 位小数）
 
 | 文件 | 类型 | 覆盖 |
 |---|---|---|
-| `backend/tests/test_transplant_convert.py` | pytest（不碰 DB） | 18 例：压力 / 速度 / 背压比例换算、位置面积比、转速守恒、计量压力 75% 分支、保压速度 30%、料温内插、段数封顶、槽位留空、**源侧修正作为换算输入 / 置空 / 忽略非工艺字段**、响应契约、越限只报不拒 |
-| `backend/tests/_verify_transplant_save.py` | 连真实 DB 的护栏脚本 | A1–A7：原子性、回滚、目标侧修正、**源侧修正后换算随之变化且落库一致**、跨租户、非法入参、源参数不存在 |
+| `backend/tests/pytest/test_transplant_convert.py` | pytest（不碰 DB） | 18 例：压力 / 速度 / 背压比例换算、位置面积比、转速守恒、计量压力 75% 分支、保压速度 30%、料温内插、段数封顶、槽位留空、**源侧修正作为换算输入 / 置空 / 忽略非工艺字段**、响应契约、越限只报不拒 |
+| `backend/tests/guards/verify_transplant_save.py` | 连真实 DB 的护栏脚本 | A1–A7：原子性、回滚、目标侧修正、**源侧修正后换算随之变化且落库一致**、跨租户、非法入参、源参数不存在 |
 
 ```bash
 cd backend
-python -m pytest tests/test_transplant_convert.py -q     # 纯计算
-python tests/_verify_transplant_save.py                   # 落库护栏（需真实 DB）
+python -m pytest tests/pytest/test_transplant_convert.py -q     # 纯计算
+python tests/guards/verify_transplant_save.py                   # 落库护栏（需真实 DB）
 ```
