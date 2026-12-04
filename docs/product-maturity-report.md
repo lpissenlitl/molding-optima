@@ -124,13 +124,17 @@
 
 #### P0-3 租户隔离存在越权读写路径（IDOR）
 
-- **现象**：masterdata **并非没有隔离设计** —— 写路径（创建 / 更新 / 删除 / 批量删）与列表路径**已按 `company_id` 收敛**；未收敛的是**详情读**与**跨域取数**两类路径：
-  - **详情读（6 个 service 同形）**：`get_mold_info` / `get_polymer_info` / `get_injection_machine_info` / `get_auxiliary_equipment_info` / `get_filler_info` / `get_project_info` 内部走 `_get_*_by_id()`，只按主键过滤、**不带租户条件** ⇒ A 租户可读 B 租户主数据详情；同文件的 `update_*` 沿用同一取数函数 ⇒ 亦可改；
+- **现象**：masterdata **并非没有隔离设计** —— 创建 / 删除 / 批量删 / 列表路径**已按 `company_id` 收敛**；未收敛的是**详情读**、**部分更新路径**、**跨域取数**、**identity 域**与**文件域**五类路径：
+  - **详情读（6 个 service 同形）**：`get_mold_info` / `get_polymer_info` / `get_injection_machine_info` / `get_auxiliary_equipment_info` / `get_filler_info` / `get_project_info` 内部走 `_get_*_by_id()`，只按主键过滤、**不带租户条件** ⇒ A 租户可读 B 租户主数据详情；
+  - **更新路径（2 个 service 漏）**：`mold` / `injection` 的 `update_*` 沿用同一未收敛的 `_get_*_by_id()` ⇒ **亦可改他人数据**；`polymer` / `auxiliary` / `filler` / `project` 的 `update_*` 已在 service 内直接按 `company_id` 过滤，属**已收敛** ⇒ 写路径**并非全部收敛**，不可笼统写成「已收敛」；
   - **建档取主数据**：`parameter_initialize.initialize_from_masterdata` 与 `condition._create_process_condition` 按 id 取模具 / 机台 / 材料时**不带租户条件** ⇒ 可用他人主数据建档，污染自身租户档案；
   - **工艺参数按 id 直取（写路径，严重度最高）**：`parameter._get_parameter_by_id` 只按主键定位，`ParameterDetailView` 的 GET / PUT / DELETE 三个端点**均未传租户条件** ⇒ **A 租户可读、改、删 B 租户工艺参数**；
-  - **列表 / 树形查询**：`parameter.list_parameters` 与 `parameter.get_parameter_tree` 无租户过滤，`ParameterListView` / `ParameterTreeView` 可拉全量跨租户数据。
+  - **列表 / 树形查询**：`parameter.list_parameters` 与 `parameter.get_parameter_tree` 无租户过滤，`ParameterListView` / `ParameterTreeView` 可拉全量跨租户数据；
+  - **identity 域（用户 / 角色 / 组织）**：`user_service._get_user_by_id` / `role_service._get_role_by_id` / `company_service._get_organization_by_id` 均**只按主键过滤** ⇒ 跨租户可读 / 改 / 删 / 启停他租户用户、角色、组织；`batch_delete_user` / `batch_delete_role` / `batch_delete_organization` **无租户过滤** ⇒ 批量删可删他租户记录；`create_user` 按 `organization.company_id` 建用户、`create_organization` 的归属租户**回落到父组织租户** ⇒ 可把数据建到他租户下；`_bind_user_to_roles` / `_bind_user_to_organizations` 不校验角色 / 组织的租户归属 ⇒ 可把本租户用户绑到**他租户角色**上（跨租户提权）；
+  - **建档血缘读取**：`parameter.resolve_lineage_source` 按 `parent_param` 直接取源参数与源档案，**不带租户条件** ⇒ A 租户可读到 B 租户来源的 `parameter_no` / `condition_no`。
+  - **文件域（filecenter）**：`get_file_info(uuid)` / `delete_file(uuid)` 按 uuid 取数**不带租户条件** ⇒ 跨租户可读他人文件元信息（含 `storage_path` 与 `tenant_slug`）并**软删**他人文件；同域的 `download_file` / `get_file_list_by_business` 已带 `company_id` ⇒ 属局部漏点而非全域失守。
 - **超管口径不一致**：工艺域多处 service 签名为 `company_id: int = None` 且 `None` 意为「**不过滤**」 ⇒ 超管未接管时可见 / 可改全租户工艺档案（与 masterdata 域「按 id 严格过滤」口径相反）。
-- **证据**：`backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（各自的 `_get_*_by_id` / `get_*_info`）；`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（GET 详情未传 `company_id`）；`backend/process/services/parameter_initialize.py`（入口适配取主数据）；`backend/process/services/condition.py:404-408`（创建工艺条件取主数据）；`backend/process/services/parameter.py:94-103`（`_get_parameter_by_id`）；`backend/process/views/processes.py:351-409`（参数列表 / 详情 / 树形端点）；`backend/process/services/condition.py`（14 处 `company_id: int = None` 签名）。
+- **证据**：`backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（各自的 `_get_*_by_id` / `get_*_info`）；`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（GET 详情未传 `company_id`）；`backend/process/services/parameter_initialize.py`（入口适配取主数据）；`backend/process/services/condition.py:404-408`（创建工艺条件取主数据）；`backend/process/services/parameter.py:94-103`（`_get_parameter_by_id`）；`backend/process/views/processes.py:351-409`（参数列表 / 详情 / 树形端点）；`backend/process/services/condition.py`（14 处 `company_id: int = None` 签名）；`backend/identity/services/{user,role,company}_service.py`（各自的 `_get_*_by_id` / `batch_delete_*`）；`backend/masterdata/models/injection.py:242-249`（`InjectionUnit` 无 `company` 字段，归属仅靠 `machine` 外键）；`backend/process/services/parameter.py`（`resolve_lineage_source`）；`backend/filecenter/services/file_service.py`（`get_file_info` / `delete_file` vs 已带校验的 `download_file` / `get_file_list_by_business`）。
 - **影响**：多租户 SaaS 的**数据隔离红线被穿透**；其中「工艺参数按 id 直取」是**可改删他人数据**的写路径，严重度高于其余读路径；这是信任问题，不只是缺陷 —— 一旦被客户发现，交付与法务风险都很高。
 - **建议**：① 建立「租户可见性统一入口」（所有按 id 取数的 service 函数必须带 `company_id` 且强制过滤）；② 对全仓同类 `get_*_info(id)` 做一次横向排查（材料 / 设备 / 项目 / 工艺档案 / 规则库很可能同形）；③ 补越权回归护栏：用 A 租户 token 访问 B 租户资源必须 404/403。
 - **验收**：全仓 service 层「按 id 取数」函数 100% 带租户过滤；新增越权护栏用例并入 CI。
@@ -138,10 +142,21 @@
 **本轮处置（已实施）**：
 
 - 口径：① 跨租户按 id 访问一律返回「**数据不存在**」（防枚举，与既有 `condition.py` / `mold_service.py` 口径一致）；② `company_id=None`（超管未接管）一律视为「**无可见数据**」，**不得**把 `None` 直接塞进 filter（Django 会翻译成 `IS NULL` 命中脏数据）⇒ 统一走 `utils/db.py::scope_by_tenant` 的恒空查询集；③ 落点为 **service 层显式传参**，不引入模型层全局自动过滤。
-- 修复范围：上列**全部**路径（6 个主数据详情读 + 建档取数 + 工艺参数读/改/删/克隆/列表/树 + 批量删除 + 超管底座口径）。
-- 护栏：新增 `backend/tests/guards/verify_tenant_isolation.py`（6 组用例：主数据详情跨租户 / 建档取数 / 创建条件取数 / 工艺参数读写 / 批量删 / 超管未接管可见性，**外加正向对照** —— 防写成「一律拒绝」的假绿）。
+- **第一轮修复范围**：6 个主数据详情读 + 2 个主数据更新路径 + 建档取数 + 工艺参数读/改/删/克隆/列表/树 + 批量删除 + 超管底座口径。
+- **第二轮修复范围（基线定性修正后追加）**：
+  - **射台（注射单元）**：`InjectionUnit` 自身无 `company` 字段，归属只能靠所属机台反查；`injection_service.update_injection_machine` 原按 pk 直取射台并**改挂**到本公司机台 ⇒ 跨租户可把 B 的射台改挂到 A 的机台上（且 id 不存在时抛 500）。现按「射台归属 = 所属机台」限定，跨租户 / 错机台的射台 id 按「不存在」处理。
+  - **identity 域全族**：`User` / `Role` / `Organization` 的详情 / 改 / 删 / 启停 / 批量删全部加 `company_id` 过滤；角色 / 组织绑定（`_bind_user_to_roles` / `_bind_user_to_organizations`）按**用户所属租户**判定归属 ⇒ 阻断跨租户提权；`create_user` 的目标组织必须属于操作者租户；自助路径（`get_profile` / `update_profile`）改对象直取，不受租户过滤误伤。
+  - **建档血缘**：`resolve_lineage_source` 加 `company_id`，来源参数必须属于当前租户，跨租户按「查不到」处理（与写入侧 `_get_lineage_source_parameter` 的租户校验同口径）。
+  - **组织归属**：`create_organization` 的归属租户**不再回落到父组织租户**，改为「显式传入 > 操作者所在租户」⇒ 超管未接管（`company_id=None`）无法借 `parent_id` 把组织建到租户下；操作者已绑定租户时不得跨租户建组织；父组织必须与目标租户一致。
+  - **Company 层保持平台级不隔离**：租户信息（公司本体）本身是平台级资源，超管未接管可见租户列表 —— 本轮**未动**该层，`assume_company` / `release_company` 接管机制保持原样。
+  - **第三轮修复范围（横向排查收尾）**：`filecenter` 域 `get_file_info(uuid)` / `delete_file(uuid)` 原按 uuid 裸取 ⇒ 跨租户可读元信息 / 软删他人文件。现按「**文件归属 = 本公司 或 本人上传**」判定：租户内可读删本公司文件；超管未接管（`company_id=None`）无租户上下文，只认**本人上传**的文件（避免其未接管状态下上传的文件成为无主文件）。前端**未调用**这两个端点（`fileMethod` 全仓零引用，前端只走 `download` / `preview` / 按业务取列表），⇒ 对前端读取**零影响**。`reporting` / `analytic` 域已带 `company_id`，无同类问题。
+- 护栏：`backend/tests/guards/verify_tenant_isolation.py` 扩至 **10 组用例**（主数据详情跨租户 / 建档取数 / 创建条件取数 / 工艺参数读写 / 批量删 / 射台改挂 / identity 跨租户读写 / 跨租户血缘 / **文件跨租户读写** / 超管未接管可见性，**外加正向对照** —— 防写成「一律拒绝」的假绿）。
 - 回归：全量 `pytest` **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 脚本退出码全 0。
-- **行为变更（非纯漏洞修复，须知悉）**：超管未接管（`user.company_id is None`）时，**主数据与工艺档案看不到任何业务数据**（须先接管公司）。这与候选规则域 `mining_review._scope` 的「超管未接管看全部」**语义相反且并存** —— 后者是平台级挖掘产物的审核视角，本轮**未动**，两套语义的区别已在该函数注释中写明。
+- **行为变更（非纯漏洞修复，须知悉）**：
+  - 超管未接管（`user.company_id is None`）时，**主数据、工艺档案与 identity 域（用户 / 角色 / 组织）均看不到任何业务数据**（须先接管公司）。这与候选规则域 `mining_review._scope` 的「超管未接管看全部」**语义相反且并存** —— 后者是平台级挖掘产物的审核视角，本轮**未动**，两套语义的区别已在该函数注释中写明。
+  - **租户管理员**的用户管理可见范围收敛为**本租户**；超管须先 `assume_company` 接管才能处理该租户数据 —— 与「超管未接管不得直接处理租户业务信息」的层次口径一致。
+  - `create_user` 的目标组织不属于本租户时改为报错；建组织挂他租户父节点被拒；跨租户血缘来源落入「来源已删除」形态。
+  - **文件域**：跨租户读文件元信息 / 删文件一律按「不存在」处理；超管未接管时看不到租户文件，但仍可管理本人上传的文件。文件**内容**（下载 / 预览 / 按业务取列表）本轮之前就已在租户内读，行为未变。
 
 #### P0-4 RBAC 权限体系后端未落地
 
@@ -242,7 +257,7 @@
 | 批次 | 内容 | 验收 |
 |---|---|---|
 | 1.1 | 安全基线（P0-2）：密钥外置、`DEBUG` 分环境、域名白名单、CORS 收敛、密码策略 | 生产 profile 下无明文凭据 |
-| 1.2 | 租户隔离修复（P0-3）+ 全仓按 id 取数横向排查 + 越权护栏 | 越权用例全部拒绝并入 CI |
+| 1.2 | 租户隔离修复（P0-3）+ 全仓按 id 取数横向排查 + 越权护栏 | 越权用例全部拒绝并入 CI（P0-3 加固已落地并配 10 组护栏；横向排查已收尾，无剩余漏点） |
 | 1.3 | RBAC 后端落地（P0-4）：权限码清单 + `require_permission` + 矩阵单测 | 越权调用被拒 |
 | 1.4 | 审计写入（P1-1） | 关键操作可追溯 |
 | 1.5 | CI + 镜像化（P0-1） | 提交自动检查；`docker compose up` 起全栈 |
@@ -280,6 +295,7 @@
 | 4 | LLM 引擎是「接真能力」还是「退役」 | 产品 + 架构 |
 | 5 | 是否把 `*.md` 迁移改口为「实时文档 + 状态表」，并建立文档漂移巡检 | 文档治理 |
 | 6 | 导入功能的优先级（主数据导入 vs 工艺档案导入） | 产品 |
+| 7 | 超管与租户管理员的用户管理可见范围是否还需细分（如租户管理员能否跨组织看本公司全部用户） | 产品 + 业务 |
 
 ---
 
@@ -290,7 +306,7 @@
 - **未做浏览器实测**：UI 可用性、响应式适配、可访问性、加载性能均未验证；
 - **未做压测**：并发下的初始化 / 优化 / 导出耗时未知；
 - **未做渗透测试**：P0-3 / P0-4 为代码走查结论，实际攻击面可能更宽；
-- **已补跑测试套件**：本轮（P0-3 加固）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；
+- **已补跑测试套件**：本轮（P0-3 加固，含第二轮 identity 域 / 射台 / 血缘补记、第三轮 filecenter 文件域补记）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0（其中租户隔离护栏 10 组用例，另做过两次反向验证：临时还原旧逻辑后护栏如期报错，确认非假绿）。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；
 - **未评估算法数值正确性**：仅评估「是否可交付、可运维」，不评估「算得准不准」；
 - **未评估上游 `molding-expert`**：仅在「数据契约一致性」层面提及。
 
@@ -309,6 +325,7 @@
 | 审计模型（零写入） | `backend/identity/models/operation.py:6-66` |
 | 租户越权路径（基线状态） | `backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（`_get_*_by_id` / `get_*_info`）、`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（详情 GET）、`backend/process/services/parameter_initialize.py`、`backend/process/services/condition.py:404-408`、`backend/process/services/parameter.py:94-103`、`backend/process/views/processes.py:351-409` |
 | 租户隔离落点与护栏 | `backend/utils/db.py`（`scope_by_tenant`）、`backend/tests/guards/verify_tenant_isolation.py` |
+| 租户隔离第二轮（identity 域 / 射台 / 血缘 / 组织归属） | `backend/identity/services/{user,role,company}_service.py`、`backend/identity/views/admin_{users,roles,companies}.py`、`backend/masterdata/services/injection_service.py`、`backend/process/services/parameter.py`（`resolve_lineage_source`）、`backend/process/services/condition.py`（`_get_lineage_source_parameter`） |
 | 业务接口仅登录校验 | `backend/process/views/processes.py`、`backend/process/views/rules.py`、`backend/process/views/mining.py` |
 | 算法分层红线 | `backend/process/services/optimize_chain/__init__.py` |
 | 规则挖掘闭环 | `backend/process/algorithms/mining/core.py`、`backend/process/services/mining.py`、`mining_landing.py`、`mining_review.py`、`backend/process/views/mining.py` |
@@ -323,4 +340,4 @@
 
 ---
 
-*报告生成：2026-12-04 · 基线 `5c2071c` · 本文所有结论均基于上述可核对位置；口径变化后请同步更新对应位置。*
+*报告生成：2026-12-04 · 基线 `382a8ea` · 本文所有结论均基于上述可核对位置；口径变化后请同步更新对应位置。*
