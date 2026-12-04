@@ -44,6 +44,13 @@ class RuleKeywordListSchema(PaginationBaseSchema):
             "position / force / length / weight"
         ),
     )
+    category: Optional[str] = Field(
+        None,
+        description=(
+            "业务分类：parameter（参数）/ defect（缺陷）/ "
+            "defect_position（缺陷位置），精确匹配"
+        ),
+    )
 
 
 class RuleMethodListSchema(PaginationBaseSchema):

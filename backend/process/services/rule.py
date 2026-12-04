@@ -153,6 +153,7 @@ def delete_rule_keyword(rule_keyword_id):
 def get_list_of_rule_keyword(
     name=None,
     keyword_type=None,
+    category=None,
     company_id=None,
     is_superuser=False,
     page_no=1,
@@ -168,6 +169,7 @@ def get_list_of_rule_keyword(
     筛选参数（与 `RuleKeywordListSchema` 字段一一对应）：
     - name：模糊匹配 **关键词名称 / 别名**（前端参数名沿用 `name`）
     - keyword_type：参数类型（pressure / speed / time / temperature / position / force / length / weight）
+    - category：业务分类（parameter / defect / defect_position，精确匹配）
     """
     from identity.models.company import Company
     from identity.const import SYSTEM_DEMO_COMPANY_CODE
@@ -192,6 +194,8 @@ def get_list_of_rule_keyword(
         )
     if keyword_type:
         qs = qs.filter(keyword_type=keyword_type)
+    if category:
+        qs = qs.filter(category=category)
 
     qs = qs.order_by(*parse_ordering(sort or "-id"))
     pagination = paginate_queryset(qs, page_no, page_size)
