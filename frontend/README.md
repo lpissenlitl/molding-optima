@@ -58,21 +58,37 @@ vue-tsc --noEmit
 
 ```
 src/
-├── api/                # API 封装（按业务模块拆分）
+├── account/            # 账号相关（个人中心 / 偏好设置）
+├── api/                # API 封装（BaseRequest 类式 + 函数式强类型）
+├── assets/             # 静态资源
 ├── components/         # 公共组件
-├── composables/        # 组合式函数
+├── constants/          # 常量与枚举
 ├── directives/         # 自定义指令
-├── layouts/            # 布局组件
-├── router/             # 路由配置
-├── stores/             # Pinia 状态
+├── plugins/            # 全局方法插件（app.config.globalProperties）
+├── router/             # 路由配置（菜单唯一真理之源）
+├── storage/            # 本地存储封装
+├── stores/             # Pinia 状态（app / settings / user）
 ├── styles/             # 全局样式（详见 §样式系统）
+├── types/              # TypeScript 类型定义
 ├── utils/              # 工具函数
 ├── views/              # 业务页面
-│   ├── login/
-│   ├── 404.vue
-│   └── {module}/
+│   ├── admin/          # 用户与权限
+│   ├── auxiliary/      # 辅助数据
+│   ├── dashboard/      # 仪表盘
+│   ├── filler/         # 填充物
+│   ├── injection/      # 注塑机
+│   ├── layout/         # 布局组件
+│   ├── login/          # 登录
+│   ├── mold/           # 模具
+│   ├── polymer/        # 塑料
+│   ├── process/        # 工艺
+│   ├── project/        # 项目
+│   └── 404.vue
 ├── App.vue
-└── main.ts
+├── main.ts
+├── permission.ts       # 路由守卫（登录态 + 权限）
+├── shims-vue.d.ts
+└── vite-env.d.ts
 ```
 
 ---
@@ -121,9 +137,10 @@ src/
 
 ## 📐 前端代码规范
 
-详见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)（与 molding-expert-web 共享）。
+详见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)（v2.0.0，本项目专属）。
 
-> 注：Vue 3 + Composition API 部分需以本项目实际代码为准（如 `<script setup>`、`ref`/`reactive`、`defineStore`）。
+> 该规范基于本项目实际代码编写，覆盖 Vue 3 `<script setup>` + TypeScript 口径；
+> 注释规范与根级 [code-comment-standard.md](../code-comment-standard.md) 对齐。
 
 ---
 
@@ -147,4 +164,4 @@ src/
 ## 📝 版本
 
 **当前版本**：v0.5
-**最后更新**：2026-09-02
+**最后更新**：2026-12-04

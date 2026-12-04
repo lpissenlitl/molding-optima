@@ -1,100 +1,60 @@
-# MoldingX 前端代码规范
+# 前端代码规范
 
-> **版本**: 1.2.0  
-> **更新时间**: 2026-11-04  
-> **适用范围**: molding-expert-web / molding-optima 项目  
-> **变更**: 1.2.0 重写「注释规范」章节 —— 按"该写什么 / 不该写什么"分级，明确禁止项
+> **版本**：2.0.0
+> **更新时间**：2026-12-04
+> **适用范围**：`frontend/`（Vue 3 + Vite 5 + TypeScript + Pinia + Element Plus）
+> **技术栈**：Vue 3 Composition API（`<script setup>`）、TypeScript strict、Pinia、Vue Router 4、Element Plus、SCSS
+>
+> **与其他规范的关系**：
+> - 本文件是**前端注释规范的唯一真相源**（后端注释规范见 [`../code-comment-standard.md`](../code-comment-standard.md)）；
+> - 模块边界 / 依赖方向 / 函数契约见 [`../code-structure-standard.md`](../code-structure-standard.md)；
+> - 样式分层架构（ADR-004）见 [`../architecture.md`](../architecture.md)。
+>
+> **2.0.0 变更**：全文重写为 Vue 3 + TypeScript 口径 —— 原 1.x 版基于 Vue 2 + Options API + JavaScript
+> （`data()` / `methods:` / `beforeDestroy` / `this.$emit` / `src/api/*.js` / 全局 `index.scss`），
+> 与本项目实际技术栈不符；命名规范原则、组件拆分原则、注释规范分级予以保留并改为本项目写法。
 
 ---
 
-## ⏩ 快速参考（速查表）
+## 0. 速查表
 
-> 💡 **快速查找关键规范** · 详细内容请查看对应章节
-
-### 命名规范（一句话）
+### 命名
 
 | 类型 | 规则 | 示例 |
 |------|------|------|
-| **Data / Computed 变量** | 下划线（snake_case） | `mold_no`, `query_params`, `is_expanded` |
-| **Methods 方法** | 驼峰（camelCase） | `handleSearch`, `handleReset`, `toggleExpand` |
-| **组件文件名** | PascalCase | `MoldSearchForm.vue`, `BaseSearchForm.vue` |
-| **Props / Events** | Props 简洁通用；Events kebab-case | `query`, `@expand-change` |
-| **常量** | 全大写下划线 | `MAX_RETRY_COUNT`, `MOLD_CATEGORY_OPTIONS` |
+| 变量 / 响应式状态 | `snake_case` | `list_data`、`query`、`table_columns`、`selected_rows` |
+| 方法 / 函数 | `camelCase` | `fetchList`、`handleSearch`、`toggleExpand` |
+| 组件文件名 | `PascalCase` | `MoldSearchForm.vue`、`BaseTable.vue` |
+| 类型 / 接口 | `PascalCase` | `ListData`、`BaseTableColumn` |
+| 常量 | `UPPER_SNAKE_CASE` | `MAX_RETRY_COUNT`、`MOLD_CATEGORY_OPTIONS` |
+| Props | `camelCase` | `queryDetail` |
+| 事件名 | `kebab-case` | `@expand-change` |
+| CSS 类名 | `kebab-case` | `.search-container` |
 
-### 组件结构顺序（Vue SFC）
+> **变量为什么用 `snake_case`**：前端状态字段名与后端 Django ORM 字段名**逐字一致**（`mold_no`、`page_size`、`defect_code`），
+> 省掉一层心智映射，也避免接口字段与表单字段各叫各的。方法名用 `camelCase` 是 JS/TS 惯例，两者不冲突 —— **状态用蛇形、动作用驼峰**。
 
-```vue
-<template>...</template>
+### 组件结构（`<script setup>`）
 
-<script>
-// 1. imports → 2. name → 3. components → 4. props → 5. data
-// 6. computed → 7. watch → 8. lifecycle → 9. methods
-</script>
-
-<style lang="scss" scoped>...
 ```
+<template> → <script setup lang="ts"> → <style scoped lang="scss">
+```
+
+`<script setup>` 内部顺序：**类型 → 导入 → props/emits → 状态 → computed → watch → 生命周期 → 方法**。
 
 ### 样式三原则
 
-1. **始终使用 `scoped`**（避免污染）
-2. **优先使用 CSS 变量**（如 `var(--spacing-4)`）
-3. **全局样式在 `index.scss`**
+1. 颜色 / 尺寸 / 间距 → 一律走 `tokens.scss` 的 CSS 变量，**不写死值**；
+2. 布局 / 响应式 → 一律走 `mixins.scss` 的 mixin；
+3. `<style>` **必须** `scoped` + `lang="scss"`。
 
-### API 调用模板
+### 提交前必过
 
-```javascript
-// src/api/mold.js
-export function getMoldList(params) {
-  return request({ url: '/api/molds/', method: 'get', params })
-}
+```bash
+npm run type-check   # vue-tsc --noEmit
+npm run lint         # eslint
+npm run build        # 含 type-check
 ```
-
-### 关键最佳实践
-
-| 场景 | 正确做法 | 错误做法 |
-|------|---------|---------|
-| 模板中复杂逻辑 | 使用 `computed` | `v-if="items.filter(...).length > 0"` |
-| 异步操作 | `async/await` + `try/catch` | `.then().catch()` |
-| 可选属性 | `this.mold_info?.mold_name` | 长链 `&&` 判断 |
-| 定时器 | `beforeDestroy` 中清理 | 不清理导致内存泄漏 |
-| 常量管理 | `src/constants/mold-const.js` | 在组件中硬编码 |
-
-### 注释原则（一句话）
-
-> 注释写「为什么」和「坑」，不写「做了什么」；一行能说清就不写三行。
-
-| 场景 | 正确做法 | 错误做法 |
-|------|---------|---------|
-| 组件文件头 | 一行说明职责 | 多行 HTML 文档块 |
-| 简单函数 | 一行 `// 摘要` | 带 `@author` / `@version` 的 JSDoc |
-| 复杂逻辑 | 2~5 行要点 JSDoc | 逐行复述代码 |
-| 字段 / 枚举语义 | 完整保留 | 嫌啰嗦删掉 |
-
-### ⚠️ 常见错误表
-
-| 错误 | 正确做法 |
-|------|---------|
-| `queryParams`（驼峰 data） | `query_params`（下划线） |
-| `handle_search()`（下划线 method） | `handleSearch()`（驼峰） |
-| `mold-search-form.vue`（kebab） | `MoldSearchForm.vue`（Pascal） |
-| 模板中写复杂逻辑 | 使用 `computed` |
-| 直接修改 props | 通过 `$emit` 通知父组件 |
-| 忘记清理定时器 | `beforeDestroy` 中清理 |
-| 样式不加 scoped | 始终使用 scoped |
-
----
-
-## 📋 目录
-
-- [⏩ 快速参考](#⏩-快速参考速查表)
-- [1. 命名规范](#1-命名规范)
-- [2. 组件开发规范](#2-组件开发规范)
-- [3. Vue 组件结构规范](#3-vue-组件结构规范)
-- [4. 样式规范](#4-样式规范)
-- [5. API 调用规范](#5-api-调用规范)
-- [6. 注释规范](#6-注释规范)
-- [7. 文件组织规范](#7-文件组织规范)
-- [8. 最佳实践](#8-最佳实践)
 
 ---
 
@@ -102,448 +62,316 @@ export function getMoldList(params) {
 
 ### 1.1 变量命名
 
-#### Data/Computed 变量：使用下划线命名法（snake_case）
+状态与数据用 `snake_case`，与后端字段保持同名。
 
-**原则**：与后端 Django 字段保持一致，便于数据映射。
+```typescript
+// 正确
+const list_data = ref<ListData>({ total: 0, items: [] })
+const list_loading = ref(false)
+const table_columns = ref<BaseTableColumn[]>([])
+const selected_rows = ref<any[]>([])
 
-```javascript
-// ✅ 正确
-data() {
-  return {
-    mold_no: null,              // 模具编号
-    machine_model: null,        // 机器型号
-    setting_process: null,      // 设定工艺
-    query_params: {},           // 查询参数
-    search_items: [],           // 搜索项配置
-    is_expanded: false          // 展开状态
-  }
-}
+const query = reactive({
+  page_no: 1,
+  page_size: 20,
+  mold_no: undefined as string | undefined,
+})
 
-computed: {
-  visible_items() {             // 可见项
-    return this.items.filter(...)
-  },
-  has_advanced_items() {        // 是否有高级项
-    return this.items.some(...)
-  }
-}
-
-// ❌ 错误
-data() {
-  return {
-    moldNo: null,               // 驼峰命名
-    machineModel: null,
-    queryParams: {},
-    searchItems: []
-  }
-}
+// 错误：驼峰状态
+const listData = ref(...)
+const queryParams = reactive({ pageNo: 1 })
 ```
 
-#### Methods 方法名：使用驼峰命名法（camelCase）
+### 1.2 方法命名
 
-**原则**：符合 JavaScript/Vue 惯例，提高可读性。
+`camelCase`，动词开头。
 
-```javascript
-// ✅ 正确
-methods: {
-  handleSearch() { ... },           // 处理搜索
-  handleReset() { ... },            // 处理重置
-  toggleExpand() { ... },           // 切换展开
-  loadDeviceData() { ... },         // 加载设备数据
-  updateInjectionTable() { ... },   // 更新注射表格
-  formatDateTime() { ... }          // 格式化日期时间
-}
-
-// ❌ 错误
-methods: {
-  handle_search() { ... },          // 下划线命名
-  handle_reset() { ... },
-  toggle_expand() { ... }
-}
+```typescript
+// 正确
+async function fetchList() { ... }
+function handleSearch() { ... }
+function handleReset() { ... }
+function toggleExpand() { ... }
+function buildColumns() { ... }
 ```
 
-### 1.2 组件命名
+### 1.3 组件命名
 
-#### 组件文件名：PascalCase（大驼峰）
+文件名 `PascalCase`，与后端模块名解耦、按前端语义命名：
 
 ```
-✅ 正确：
-- MoldSearchForm.vue
-- BaseSearchForm.vue
-- InjectionMachineList.vue
-
-❌ 错误：
-- mold-search-form.vue
-- moldSearchForm.vue
+正确：MoldSearchForm.vue、BaseTable.vue、InjectionMachineList.vue、TuningParameterPanel.vue
+错误：mold-search-form.vue、moldSearchForm.vue
 ```
 
-#### 组件 name 属性：与文件名一致
+`<script setup>` **不需要** `name` 选项（组件名由文件名推导）；需要递归引用或 `devtools` 显示名时才在 `defineOptions({ name })` 里显式声明。
 
-```javascript
-export default {
-  name: "MoldSearchForm",  // ✅ 与文件名一致
-  // ...
-}
+### 1.4 Props 与 Events
+
+**Props 用 `camelCase`**，语义简洁通用，不迎合后端字段风格：
+
+```typescript
+const props = defineProps<{
+  query: Record<string, any>
+  items?: any[]
+  expandable?: boolean
+}>()
 ```
 
-### 1.3 Props 和 Events 命名
+**事件名用 `kebab-case`**：
 
-#### Props：简洁通用，避免风格冲突
-
-```javascript
-// ✅ 正确：简洁通用
-props: {
-  query: { type: Object, required: true },
-  items: { type: Array, default: () => [] },
-  expandable: { type: Boolean, default: false }
-}
-
-// ⚠️ 避免：刻意迎合某种风格
-props: {
-  query_params: { ... },     // 不必要
-  search_items: { ... },     // 不必要
-  is_expandable: { ... }     // 不必要
-}
+```typescript
+const emit = defineEmits<{
+  (e: 'search'): void
+  (e: 'reset'): void
+  (e: 'expand-change', expanded: boolean): void
+}>()
 ```
-
-#### Events：kebab-case（短横线）
 
 ```vue
-<!-- ✅ 正确 -->
-<BaseSearchForm
-  @search="handleSearch"
-  @reset="handleReset"
-  @expand-change="handleExpandChange"
-/>
-
-<!-- ❌ 错误 -->
-<BaseSearchForm
-  @onSearch="handleSearch"
-  @on-reset="handleReset"
-/>
+<BaseSearchForm @search="handleSearch" @reset="handleReset" @expand-change="onExpandChange" />
 ```
 
-### 1.4 常量命名
+### 1.5 常量命名
 
-#### 常量：UPPER_SNAKE_CASE（全大写下划线）
+`UPPER_SNAKE_CASE`，集中放 `src/constants/*.ts`：
 
-```javascript
-// ✅ 正确
-const MAX_RETRY_COUNT = 3
-const API_BASE_URL = 'http://127.0.0.1:8200'
-const DEFAULT_PAGE_SIZE = 20
-
-// 导出常量对象
+```typescript
+// src/constants/mold-const.ts
 export const MOLD_CATEGORY_OPTIONS = [
-  { label: "注塑模", value: "injection" },
-  { label: "压铸模", value: "diecasting" }
+  { label: '注塑模', value: 'injection' },
+  { label: '压铸模', value: 'diecasting' },
 ]
-
-// ❌ 错误
-const maxRetryCount = 3
-const apiBaseUrl = 'http://127.0.0.1:8200'
 ```
 
 ---
 
 ## 2. 组件开发规范
 
-### 2.1 组件拆分原则
+### 2.1 拆分原则
 
-#### 单一职责原则
-
-每个组件只负责一个功能模块：
+**单一职责**：一个组件只做一件事。
 
 ```
-✅ 推荐结构：
-MoldList.vue              # 模具列表页面
-├── MoldSearchForm.vue    # 搜索表单
-├── MoldTable.vue         # 数据表格
-└── MoldDetailDialog.vue  # 详情弹窗
+推荐：
+views/mold/pages/MoldList.vue        # 列表页编排
+views/mold/components/MoldSearchForm.vue   # 搜索表单
+components/BaseTable.vue              # 通用表格
 
-❌ 避免：
-MoldList.vue              # 包含所有逻辑（500+ 行）
+避免：
+views/mold/pages/MoldList.vue        # 表格 + 搜索 + 详情弹窗 + 表单校验 全塞一起
 ```
 
-#### 复用性原则
+**可复用上提**：跨模块复用的放 `src/components/`（`BaseTable`、`BaseSearchForm`、`ColumnFilter`、`TableSetting`、`SettingsDrawer`、`UnitConversionDrawer`）；仅单模块用的放 `views/{module}/components/`。
 
-可复用的组件提取到 `src/components/`：
+### 2.2 组件通信
 
-```
-src/components/
-├── BaseSearchForm.vue       # 基础搜索表单
-├── UploadFile.vue           # 文件上传
-├── ColumnFilter.vue         # 列过滤
-└── DialogWrapper.vue        # 弹窗包装器
-```
-
-### 2.2 组件通信规范
-
-#### Props 向下传递
+**Props 向下**：
 
 ```vue
-<!-- 父组件 -->
-<MoldSearchForm
-  :query-detail="queryParams"
-  @search="fetchData"
-/>
-
-<!-- 子组件 -->
-<script>
-export default {
-  props: {
-    queryDetail: {
-      type: Object,
-      default: () => ({})
-    }
-  }
-}
-</script>
+<!-- 父 -->
+<MoldSearchForm :query-detail="query" @search="fetchList" />
 ```
 
-#### Events 向上传递
-
-```javascript
-// 子组件
-methods: {
-  handleSearch() {
-    this.$emit("search", this.query_params)
-  }
-}
-
-// 父组件
-<MoldSearchForm @search="handleSearch" />
+```typescript
+// 子
+const props = defineProps<{ queryDetail: Record<string, any> }>()
 ```
 
-#### 避免直接修改 Props
+**事件向上**：
 
-```javascript
-// ❌ 错误：直接修改 prop
-methods: {
-  handleInput(prop, value) {
-    this.query[prop] = value  // 违反单向数据流
-  }
-}
+```typescript
+const emit = defineEmits<{ (e: 'search'): void }>()
 
-// ✅ 正确：通过事件通知父组件
-methods: {
-  handleInput(prop, value) {
-    this.$emit('update:query', { ...this.query, [prop]: value })
-  }
+function handleSearch() {
+  emit('search')
 }
 ```
 
-### 2.3 组件生命周期
+**禁止直接修改 props**（违反单向数据流）：
 
-#### 常用钩子函数顺序
+```typescript
+// 错误
+props.query.page_no = 2
 
-```javascript
-export default {
-  // 1. 组件创建
-  created() {
-    // 初始化数据，调用 API
-  },
-  
-  // 2. DOM 挂载
-  mounted() {
-    // DOM 操作，初始化第三方库
-  },
-  
-  // 3. 数据更新
-  updated() {
-    // DOM 更新后的操作
-  },
-  
-  // 4. 组件销毁
-  beforeDestroy() {
-    // 清理定时器、事件监听器等
-  }
+// 正确：改本地副本并 emit
+const local_query = reactive({ ...props.query })
+function handlePageChange(page_no: number) {
+  local_query.page_no = page_no
+  emit('update:query', { ...local_query })
 }
 ```
+
+### 2.3 生命周期
+
+Composition API 对应关系（**Vue 2 写法在本项目不适用**）：
+
+| Vue 2（不适用） | Vue 3（本项目） |
+|---|---|
+| `created` / `mounted` | `onMounted` |
+| `beforeDestroy` | `onUnmounted` |
+| `watch: { x }` | `watch(x, cb)` |
+| `data()` | `ref` / `reactive` |
+| `methods` | 普通函数声明 |
+
+```typescript
+import { ref, onMounted, onUnmounted } from 'vue'
+
+const timer = ref<number | null>(null)
+
+onMounted(() => {
+  timer.value = window.setInterval(refreshData, 5000)
+})
+
+onUnmounted(() => {
+  if (timer.value !== null) {
+    window.clearInterval(timer.value)
+    timer.value = null
+  }
+})
+```
+
+**定时器、事件监听、WebSocket 必须在 `onUnmounted` 清理** —— 否则组件切换后仍在跑。
+
+### 2.4 全局方法
+
+`src/plugins/global-methods.ts` 通过 `app.config.globalProperties` 挂载常用工具（`$hasPermission`、`$formatNumber`、`$formatDateTime`、`$querySuggestions`、`$dayjs` 等）。
+
+- **新代码优先显式 `import`** —— 全局方法是为兼容既有模板降低改造成本而存在的；
+- 确需挂全局时：在 `global-methods.ts` 里注册，并在本文件同步登记。
 
 ---
 
-## 3. Vue 组件结构规范
+## 3. 组件结构规范
 
 ### 3.1 标准组件结构
 
 ```vue
 <template>
-  <!-- 模板内容 -->
+  <div class="mold-list">
+    <BaseSearchForm :query-detail="query" @search="fetchList" />
+    <BaseTable :columns="table_columns" :data="list_data.items" />
+  </div>
 </template>
 
-<script>
-// 1. 导入依赖
-import BaseSearchForm from '@/components/BaseSearchForm.vue'
-import { moldCategoryOptions } from "@/constants/mold-const"
+<script setup lang="ts">
+/** MoldList 数据流：列表由 BaseSearchForm 触发 fetchList 拉取；列顺序/显隐/密度由 view-name 持久化 */
 
-export default {
-  // 2. 组件名称
-  name: "MoldSearchForm",
-  
-  // 3. 注册子组件
-  components: { BaseSearchForm },
-  
-  // 4. Props 定义
-  props: {
-    queryDetail: {
-      type: Object,
-      default: () => ({})
-    }
-  },
-  
-  // 5. Data 函数
-  data() {
-    return {
-      query_params: this.queryDetail,
-      search_items: [...]
-    }
-  },
-  
-  // 6. Computed 属性
-  computed: {
-    visible_items() {
-      return this.search_items.filter(...)
-    }
-  },
-  
-  // 7. Watch 监听
-  watch: {
-    query_params: {
-      handler(newVal) {
-        // 处理变化
-      },
-      deep: true
-    }
-  },
-  
-  // 8. 生命周期钩子
-  created() {
-    this.initData()
-  },
-  
-  // 9. Methods 方法
-  methods: {
-    initData() {
-      // 初始化逻辑
-    },
-    handleSearch() {
-      this.$emit("search")
-    },
-    handleReset() {
-      this.$emit("reset")
-    }
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import BaseSearchForm from '../components/MoldSearchForm.vue'
+import BaseTable, { type BaseTableColumn } from '@/components/BaseTable.vue'
+import { moldMethod } from '@/api'
+
+// 类型
+
+interface ListData {
+  total: number
+  items: any[]
+}
+
+// 状态
+
+const query = reactive({
+  page_no: 1,
+  page_size: 20,
+  mold_no: undefined as string | undefined,
+})
+
+const list_data = ref<ListData>({ total: 0, items: [] })
+const list_loading = ref(false)
+const table_columns = ref<BaseTableColumn[]>([])
+
+// 方法
+
+async function fetchList() {
+  list_loading.value = true
+  try {
+    const res: any = await moldMethod.get({ ...query })
+    list_data.value = { total: res.total, items: res.items }
+  } catch (error) {
+    ElMessage.error('获取数据失败')
+  } finally {
+    list_loading.value = false
   }
 }
+
+// 生命周期
+
+onMounted(fetchList)
 </script>
 
-<style lang="scss" scoped>
-/* 样式 */
+<style scoped lang="scss">
+.mold-list {
+  padding: var(--spacing-4);
+}
 </style>
 ```
 
-### 3.2 代码顺序说明
+### 3.2 代码顺序
 
 | 顺序 | 部分 | 说明 |
-|------|------|------|
-| 1 | imports | 导入依赖 |
-| 2 | name | 组件名称 |
-| 3 | components | 子组件注册 |
-| 4 | props | Props 定义 |
-| 5 | data | 响应式数据 |
-| 6 | computed | 计算属性 |
-| 7 | watch | 监听器 |
-| 8 | lifecycle | 生命周期钩子 |
-| 9 | methods | 方法 |
+|---|---|---|
+| 1 | 文件头注释 | 一行职责说明 |
+| 2 | 类型 | `interface` / `type` 声明 |
+| 3 | 导入 | 依赖（组件、工具、类型） |
+| 4 | props / emits | 组件契约 |
+| 5 | 状态 | `ref` / `reactive` |
+| 6 | computed | 派生值 |
+| 7 | watch | 监听 |
+| 8 | 生命周期 | `onMounted` / `onUnmounted` |
+| 9 | 方法 | 业务函数 |
+| 10 | 样式 | `<style scoped lang="scss">` |
+
+> 小组件可以省略空小节；**顺序不要打乱** —— 读代码的人按这个顺序定位。
 
 ---
 
 ## 4. 样式规范
 
-### 4.1 样式语言
+### 4.1 样式分层（五层架构，ADR-004）
 
-**统一使用 SCSS**：
+| 文件 | 职责 | 时机 |
+|---|---|---|
+| `src/styles/tokens.scss` | 设计令牌（CSS 变量）| 运行时 |
+| `src/styles/mixins.scss` | SCSS 工具集（mixin）| 编译时 |
+| `src/styles/element-plus.scss` | Element Plus 主题覆盖 | 运行时 |
+| `src/styles/reset.scss` | CSS Reset | 全局 |
+| `src/styles/transition.scss` | Vue 过渡动画 | 运行时 |
+| `src/styles/themes.scss` | 主题变体 | 运行时 |
+| `src/styles/utilities/` | 工具类 | 全局 |
 
-```vue
-<style lang="scss" scoped>
-.search-container {
-  padding: var(--spacing-4);
-  
-  &:hover {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  }
-}
-</style>
-```
+**新增样式前先查令牌、再查 mixin，两者都不够才写新代码。**
 
-### 4.2 Scoped 样式
+### 4.2 Scoped
 
-**必须使用 `scoped`**，避免样式污染：
+**必须** `scoped`，避免污染：
 
 ```vue
-<!-- ✅ 正确 -->
-<style lang="scss" scoped>
-.mold-list {
-  padding: 20px;
-}
+<!-- 正确 -->
+<style scoped lang="scss">
+.mold-list { padding: var(--spacing-4); }
 </style>
 
-<!-- ❌ 错误 -->
+<!-- 错误 -->
 <style lang="scss">
-.mold-list {
-  padding: 20px;  /* 可能影响其他组件 */
-}
+.mold-list { padding: var(--spacing-4); }
 </style>
 ```
 
-### 4.3 全局样式
+### 4.3 颜色与尺寸
 
-全局样式定义在 `src/styles/index.scss`：
-
-```scss
-// src/styles/index.scss
-
-// 搜索容器
-.search-container {
-  margin-bottom: var(--spacing-4);
-  padding: var(--spacing-4) var(--spacing-5);
-  background: linear-gradient(to bottom, #fafbfc, #ffffff);
-  border: 1px solid var(--color-border-extra-light);
-  border-radius: var(--radius-md);
-}
-
-// 搜索表单
-.search-form {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  
-  &.el-form--inline {
-    .el-form-item {
-      margin-bottom: 8px;
-      margin-right: 16px;
-      
-      &:last-child {
-        margin-right: 0;
-      }
-    }
-  }
-}
-```
-
-### 4.4 CSS 变量使用
-
-优先使用 CSS 变量，保持主题一致性：
+一律走 CSS 变量，**不写死值**：
 
 ```scss
-// ✅ 正确
+// 正确
 .card {
   padding: var(--spacing-4);
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
 }
 
-// ❌ 错误
+// 错误
 .card {
   padding: 16px;
   border-radius: 4px;
@@ -551,114 +379,89 @@ export default {
 }
 ```
 
-### 4.5 Element UI 样式覆盖
+> token 名以 `src/styles/tokens.scss` 为准，用之前查一遍，不要凭印象拼。
 
-在全局 SCSS 中覆盖 Element UI 样式，不使用 `:deep()`：
+### 4.4 Element Plus 覆盖
+
+全局覆盖写进 `src/styles/element-plus.scss`（或对应 `styles/` 下的全局文件），**不在业务组件里用 `:deep()` 打补丁**：
 
 ```scss
-// ✅ 正确：全局样式文件
-.search-form {
-  .el-form-item {
-    margin-bottom: 8px;
-  }
+// 正确：放在 styles/ 的全局文件里
+.el-form-item {
+  margin-bottom: 8px;
 }
-
-// ❌ 错误：scoped 样式中使用 :deep()
-<style scoped>
-.search-form {
-  :deep(.el-form-item) {
-    margin-bottom: 8px;
-  }
-}
-</style>
 ```
+
+业务组件确有局部覆写需求时，用 `:deep()` 并**注明原因**。
 
 ---
 
 ## 5. API 调用规范
 
-### 5.1 API 请求封装
+### 5.1 请求封装
 
-使用 axios 实例：
+统一走 `src/utils/request.ts`（axios 实例），**业务代码不新建 axios 实例**：
 
-```javascript
-// src/api/index.js
-import axios from 'axios'
+- 请求拦截器自动注入 `X-Auth-Token` header（与后端 `@require_login` 对齐）；
+- 响应体约定 `{ status, msg, timestamp, data }`；
+- 错误默认由拦截器统一 toast，文案以端 `msg` 为准；调用方要自己处理时传 `errorMessageMode: 'none'`；
+- 未授权（`status === 101001`）自动清 user store 并跳登录页。
 
-const service = axios.create({
-  baseURL: process.env.VUE_APP_BASE_API,
-  timeout: 30000
-})
+### 5.2 API 封装位置
 
-// 请求拦截器
-service.interceptors.request.use(config => {
-  // 添加 token
-  const token = localStorage.getItem('token')
-  if (token) {
-    config.headers['Authorization'] = `Bearer ${token}`
-  }
-  return config
-})
+| 形式 | 位置 | 适用 |
+|---|---|---|
+| 类式 CRUD | `src/api/index.ts`（`BaseRequest` 子类）| 标准 REST 资源（列表/详情/增改删/批量删）|
+| 函数式 | `src/api/login.ts`、`src/api/rule.ts`、`src/api/mining.ts` | 路径不规则、需要强类型、特殊 Content-Type |
 
-// 响应拦截器
-service.interceptors.response.use(
-  response => response.data,
-  error => {
-    // 统一错误处理
-    console.error('API Error:', error)
-    return Promise.reject(error)
-  }
-)
-
-export default service
+```typescript
+// 类式：src/api/index.ts
+export const moldMethod = new BaseRequest('/api/molds/')
 ```
 
-### 5.2 API 调用方式
-
-```javascript
-// src/api/mold.js
-import request from './index'
-
-// 获取模具列表
-export function getMoldList(params) {
-  return request({
-    url: '/api/molds/',
-    method: 'get',
-    params
-  })
-}
-
-// 创建模具
-export function createMold(data) {
-  return request({
-    url: '/api/molds/',
-    method: 'post',
-    data
-  })
+```typescript
+// 函数式：src/api/rule.ts
+export function getRuleLibrary(id: number): Promise<RuleLibrary> {
+  return request({ url: `/api/processes/rule-libraries/${id}/`, method: 'get' })
 }
 ```
 
-### 5.3 组件中调用 API
+### 5.3 组件中调用
 
-```javascript
-methods: {
-  async fetchData() {
-    try {
-      const response = await getMoldList(this.query_params)
-      this.table_data = response.results
-      this.total_count = response.count
-    } catch (error) {
-      this.$message.error('获取数据失败')
-    }
+```typescript
+async function fetchList() {
+  try {
+    const res: any = await moldMethod.get({ ...query })
+    list_data.value = { total: res.total, items: res.items }
+  } catch (error) {
+    // 拦截器已 toast；这里只在需要额外处理时补
   }
 }
 ```
+
+**约定**：
+
+- 分页响应统一读 `res.total` / `res.items`（后端 `PaginationResponse`）；
+- 需要内联展示后端错误（如表单字段）时读 `error.responseData`；
+- 不在组件里拼 URL 字符串 —— URL 归 `src/api/`。
 
 ---
 
 ## 6. 注释规范
 
-### 6.1 组件注释
+> 本节是**前端注释的唯一真相源**。写注释、评审注释、清理存量注释，都以此为准。
+> 后端注释规范见 [`../code-comment-standard.md`](../code-comment-standard.md)（四轴判据同源）。
+
+### 6.1 读者分层
+
+| 位置 | 读者 | 写什么 |
+|---|---|---|
+| 源码（注释 / 类型）| 使用方 —— 调用方、同事 | **怎么用**：字段语义、必填性、形状、约束、陷阱 |
+| `docs/` | 设计者本人 | **为什么**：思路过程、设计取舍、决策背景 |
+
+设计理由不进源码，最多 1 行指向 `docs/`。**对话痕迹不进源码** —— 「用户口径」「用户原话」这类内容搬 `docs/`。
+
+### 6.2 组件注释
 
 组件文件顶部用**一行**说明职责即可，不写多行文档块。
 
@@ -667,21 +470,21 @@ methods: {
 <script setup lang="ts">
 ```
 
-**禁止**在文件头写多行 HTML / JSDoc 文档块（路由说明、数据流、响应结构、设计要点罗列等）——这类内容靠人工维护必然过期，应沉淀到独立 Markdown 文档，代码里只留一句指针。
+**禁止**在文件头写多行 HTML / JSDoc 文档块（路由说明、数据流、响应结构、设计要点罗列）—— 这类内容靠人工维护必然过期，应沉淀到独立 Markdown，代码里只留一句指针。
 
-### 6.2 方法注释
+### 6.3 方法注释
 
 简单方法用**一行摘要**，不罗列 `@param`：
 
 ```typescript
-// ✅ 一行摘要
+// 正确：一行摘要
 const resetQuery = () => {
-  Object.assign(query_params, default_query)
+  Object.assign(query, default_query)
 }
 ```
 
 ```typescript
-// ❌ 信息量与代码重复，还带无用的 @param
+// 错误：信息量与代码重复，还带无用的 @param
 /**
  * 重置查询条件
  * @param {boolean} reset - 是否重置查询条件
@@ -700,7 +503,7 @@ const submit = async (silent = false) => {
 }
 ```
 
-### 6.3 复杂逻辑注释
+### 6.4 复杂逻辑注释
 
 逻辑绕、存在坑、有隐含约束时，用多行 JSDoc 列要点 —— **这是鼓励的写法**：
 
@@ -717,37 +520,38 @@ const filtered_data = computed(() => {
 
 要点控制在 2~5 条，每条一行；写「为什么」和「边界」，不写「做了什么」。
 
-### 6.4 契约型注释（必须保留）
+### 6.5 契约型注释（必须保留）
 
 以下内容属于「读代码推导不出来」的契约，**完整保留**，允许写得详细：
 
 | 类型 | 例子 |
-|------|------|
+|---|---|
 | 字段语义表 | `FormItem` 的 label / prop / type / span 逐项含义 |
 | 枚举取值语义 | 状态枚举每个取值对应的业务含义 |
 | 外部接口约定 | 请求与响应的字段形态、兼容旧格式的说明 |
 | 兼容性约定 | 向后兼容旧 props、字段重命名映射关系 |
 | 框架踩坑记录 | 如 Element Plus `labelWidth='auto'` 卸载时触发宽度为 0 的警告 |
 
-判断标准：**删掉它，别人就写不对**——那就保留；删掉也不影响使用，那就删。
+判断标准：**删掉它，别人就写不对** —— 那就保留；删掉也不影响使用，那就删。
 
-### 6.5 禁止事项
+### 6.6 禁止事项
 
 | 禁止 | 理由 |
-|------|------|
+|---|---|
 | `@author` / `@version` / `@date` | 由 Git 记录，不写在代码里 |
 | `@example` 代码块 | 示例会过期，且示例代码本身也要维护 |
-| 变更历史 / 日期标记（如「2026-09-08 引入」） | 变更历史属于 Git commit |
+| 变更历史 / 日期标记（如「2026-09-08 引入」）| 变更历史属于 Git commit |
 | 被注释掉的代码 | 直接删除，需要保留的历史由 Git 承担 |
 | 注释掉的 `console.log` | 改用日志级别控制或 debugger |
 | `// =====` 三行分隔块 | 用单行 `// 小节标题` 代替 |
-| 复述代码含义（如 `// i++ 自增`） | 代码本身已经说明 |
+| 复述代码含义（如 `// i++ 自增`）| 代码本身已经说明 |
 | 注释与代码之间夹空行 | 注释紧贴所属代码 |
+| 图标 / emoji 作小节标记 | 用纯文本标题 |
 
-### 6.6 注释密度参考
+### 6.7 注释密度参考
 
 | 位置 | 期望 |
-|------|------|
+|---|---|
 | 文件头 | 0~1 行 |
 | 函数 / 属性 | 0~1 行 |
 | 复杂分支、约定、坑 | 2~5 行 JSDoc |
@@ -760,176 +564,116 @@ const filtered_data = computed(() => {
 ### 7.1 目录结构
 
 ```
-src/
-├── api/                    # API 接口
-│   ├── index.js           # axios 实例
-│   ├── mold.js            # 模具相关接口
-│   └── machine.js         # 设备相关接口
-├── components/            # 公共组件
-│   ├── BaseSearchForm.vue
-│   └── UploadFile.vue
-├── constants/             # 常量定义
-│   ├── mold-const.js
-│   ├── machine-const.js
-│   └── project-const.js
-├── views/                 # 页面组件
-│   ├── moldManage/
-│   │   ├── MoldList.vue
-│   │   └── components/
-│   │       ├── MoldSearchForm.vue
-│   │       └── MoldDetailDialog.vue
-│   └── machineManage/
-├── styles/                # 样式文件
-│   ├── index.scss         # 全局样式
-│   ├── variables/         # CSS 变量
-│   └── devRefs/           # 样式开发文档
-├── utils/                 # 工具函数
-├── router/                # 路由配置
-└── store/                 # Vuex 状态管理
+frontend/src/
+├── api/                  # API 封装（index.ts / login.ts / rule.ts / mining.ts）
+├── assets/               # 静态资源、图标
+├── components/           # 公共组件（BaseTable / BaseSearchForm / ColumnFilter ...）
+├── constants/            # 常量定义（*.ts）
+├── directives/           # 自定义指令
+├── plugins/              # 全局注册（components / directives / global-methods）
+├── router/               # 路由配置（路由是菜单唯一真理之源）
+├── storage/              # 存储封装
+├── stores/               # Pinia（app / settings / user）
+├── styles/               # 五层样式架构
+├── types/                # TS 类型定义
+├── utils/                # 工具函数（request / storage / datetime / number ...）
+├── views/                # 页面（按模块：pages/ + components/）
+├── App.vue
+├── main.ts
+└── permission.ts         # 路由守卫
 ```
 
 ### 7.2 组件存放位置
 
 | 类型 | 位置 | 示例 |
-|------|------|------|
-| **公共组件** | `src/components/` | BaseSearchForm.vue |
-| **页面组件** | `src/views/{module}/` | MoldList.vue |
-| **页面子组件** | `src/views/{module}/components/` | MoldSearchForm.vue |
+|---|---|---|
+| 公共组件 | `src/components/` | `BaseTable.vue` |
+| 页面组件 | `src/views/{module}/pages/` | `MoldList.vue` |
+| 页面子组件 | `src/views/{module}/components/` | `MoldSearchForm.vue` |
+| 模块内共享组件 | `src/views/{module}/shared/` | `MoldSection.vue` |
+
+### 7.3 命名与引用
+
+- 组件内引用用 `@/` 别名，不用 `../../../../`；
+- 类型定义集中放 `src/types/`，组件内不重复声明公共类型；
+- 常量集中放 `src/constants/`，不硬编码在组件里。
 
 ---
 
 ## 8. 最佳实践
 
-### 8.1 避免在模板中写复杂逻辑
+### 8.1 模板中不写复杂逻辑
 
 ```vue
-<!-- ❌ 错误：模板中复杂逻辑 -->
-<template>
-  <div v-if="items.filter(item => item.level === 'basic').length > 0">
-    ...
-  </div>
-</template>
+<!-- 错误 -->
+<div v-if="items.filter(item => item.level === 'basic').length > 0"> ... </div>
 
-<!-- ✅ 正确：使用 computed -->
-<template>
-  <div v-if="has_basic_items">
-    ...
-  </div>
-</template>
-
-<script>
-computed: {
-  has_basic_items() {
-    return this.items.filter(item => item.level === 'basic').length > 0
-  }
-}
-</script>
+<!-- 正确 -->
+<div v-if="has_basic_items"> ... </div>
 ```
 
-### 8.2 使用可选链操作符
-
-```javascript
-// ✅ 正确
-const moldName = this.mold_info?.mold_name || '未知'
-
-// ❌ 错误
-const moldName = this.mold_info && this.mold_info.mold_name ? this.mold_info.mold_name : '未知'
+```typescript
+const has_basic_items = computed(() => items.value.some(item => item.level === 'basic'))
 ```
 
-### 8.3 异步操作使用 async/await
+### 8.2 可选链
 
-```javascript
-// ✅ 正确
-async fetchData() {
+```typescript
+// 正确
+const mold_name = mold_info.value?.mold_name || '未知'
+
+// 错误
+const mold_name = mold_info.value && mold_info.value.mold_name ? mold_info.value.mold_name : '未知'
+```
+
+### 8.3 异步用 async/await
+
+```typescript
+// 正确
+async function fetchList() {
   try {
-    const response = await getMoldList(this.query_params)
-    this.table_data = response.results
+    const res: any = await moldMethod.get({ ...query })
+    list_data.value = { total: res.total, items: res.items }
   } catch (error) {
-    this.$message.error('获取数据失败')
+    ElMessage.error('获取数据失败')
   }
 }
 
-// ❌ 错误
-fetchData() {
-  getMoldList(this.query_params).then(response => {
-    this.table_data = response.results
-  }).catch(error => {
-    this.$message.error('获取数据失败')
-  })
+// 错误
+function fetchList() {
+  moldMethod.get({ ...query }).then(res => { ... }).catch(() => { ... })
 }
 ```
 
-### 8.4 及时清理资源
+### 8.4 解构取值
 
-```javascript
-export default {
-  data() {
-    return {
-      timer: null
-    }
-  },
-  
-  mounted() {
-    this.timer = setInterval(this.refreshData, 5000)
-  },
-  
-  beforeDestroy() {
-    // ✅ 清理定时器
-    if (this.timer) {
-      clearInterval(this.timer)
-    }
-  }
-}
+```typescript
+// 正确
+const { total, items } = await moldMethod.get({ ...query })
+list_data.value = { total, items }
 ```
 
-### 8.5 使用解构赋值
+### 8.5 清理资源
 
-```javascript
-// ✅ 正确
-const { results, count } = await getMoldList(params)
-this.table_data = results
-this.total_count = count
+见 §2.3 —— `onUnmounted` 清理定时器、事件监听、订阅。
 
-// ❌ 错误
-const response = await getMoldList(params)
-this.table_data = response.results
-this.total_count = response.count
-```
+### 8.6 权限控制
 
-### 8.6 常量集中管理
-
-```javascript
-// src/constants/mold-const.js
-export const MOLD_CATEGORY_OPTIONS = [
-  { label: "注塑模", value: "injection" },
-  { label: "压铸模", value: "diecasting" }
-]
-
-export const MOLD_STRUCTURE_OPTIONS = [
-  { label: "两板模", value: "two_plate" },
-  { label: "三板模", value: "three_plate" }
-]
-
-// 组件中使用
-import { MOLD_CATEGORY_OPTIONS } from "@/constants/mold-const"
-
-data() {
-  return {
-    category_options: MOLD_CATEGORY_OPTIONS
-  }
-}
-```
+- 按钮级：用 `hasPermission('update_mold')`（`src/utils/permission.ts`）禁用或隐藏；
+- 路由级：`meta.adminOnly` + `src/permission.ts` 守卫；
+- ⚠️ **前端权限只是提示层**，后端接口必须自行校验（当前后端业务接口仅校验登录态，权限码落地属待办项）。
 
 ---
 
-## 🔄 更新记录
+## 9. 更新记录
 
-| 版本 | 日期 | 更新内容 | 作者 |
-|------|------|---------|------|
-| 1.0.0 | 2026-06-10 | 初始版本，包含命名规范、组件规范、样式规范等 | MoldingX Team |
-| 1.1.0 | 2026-09-08 | 合并 `CODING_STANDARDS_QUICK_REF.md` 到顶部「快速参考」区；适用范围扩展至 molding-optima | MoldingX Team |
+| 版本 | 日期 | 更新内容 |
+|---|---|---|
+| 2.0.0 | 2026-12-04 | 全文重写为 Vue 3 + TypeScript 口径（`script setup` / Pinia / Element Plus / 五层样式 / `request.ts` + `api/index.ts`）；删除 Vue 2 + Options API 残留；注释规范分级保留并对齐根级注释规范 |
+| 1.2.0 | 2026-11-04 | 重写「注释规范」章节 —— 按「该写什么 / 不该写什么」分级，明确禁止项 |
+| 1.1.0 | 2026-09-08 | 合并速查表到顶部「快速参考」区；适用范围扩展至 molding-optima |
+| 1.0.0 | 2026-06-10 | 初始版本 |
 
 ---
 
-**最后更新**: 2026-09-08  
-**维护者**: MoldingX Team
+*维护者：molding-optima 团队*
