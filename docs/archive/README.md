@@ -41,3 +41,4 @@
 | `process-schema-design-notes.md` | 架构思路过程，结论已落到代码里 |
 | `defect-position-redesign.md` | 「退役 DL 概念」的实施记录；现行口径已提炼进 `optimize.md` / `tuning-strategy.md`，后续设计见 [position-contract.md](position-contract.md) |
 | `position-contract.md` | 「缺陷位置契约」的实施记录；现行口径已提炼进 `optimize.md` §九（对外契约）与 `tuning-strategy.md` §2.8.2（字段取值表） |
+| `file-lifecycle-discussion.md` | 文件域设计的讨论过程稿（**含已被推翻的中间结论**，共 9 轮）；现行口径见 [`file-domain-design.md`](../file-domain-design.md)；当时的待拍板项已迁入 `open-questions.md` Q15~Q18 |

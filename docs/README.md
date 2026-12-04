@@ -14,6 +14,7 @@
 | 工艺移植 | [transplant.md](transplant.md) | 端到端链路、档案参数口径、换算公式与守卫、两侧人工修正语义、落库三件套 |
 | 调机策略与分层 | [tuning-strategy.md](tuning-strategy.md) | L1–L4 分层铁律、L2 阶段化策略口径、合格态调机边界 |
 | 规则挖掘与规则库 | [mining.md](mining.md) | 挖掘闭环、候选规则审核流、规则库可见性与分层加载 |
+| 文件域设计 | [file-domain-design.md](file-domain-design.md) | 文件模型（归属/业务种类）、存放与维度顺序、批次与归档、删除策略与配额、策略管理载体；受控枚举只登记本项目主数据与在跑种类 |
 | 未决口径与待办 | [open-questions.md](open-questions.md) | 还没拍板的口径 + 调机思维链环节模型的待办 |
 
 ## 评估报告（快照，非实时口径）

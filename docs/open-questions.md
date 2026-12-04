@@ -294,6 +294,122 @@ L3（及 L2 / L4 / 底座 `anchors` / 配套 `defect_selection`）属**优化链
 
 ---
 
+#### Q15 · 文件域：`File.type` 字段处置
+
+- **问题**：`File.type` 的 `choices` 声明为 image / video / document / other，但写入端存的是 `_map_ext_to_usage(ext)` 的返回值（trial_photo / trial_video / inspection_report / moldflow_log / moldflow_report / other_file）⇒ **全部落在 choices 之外**，只有 `other_file` 勉强对应 `other`。两套语义并存。处置：废弃该字段（语义归 `usage_type` + 扩展名）/ 统一到 choices？
+- **影响面**：表结构 + 写入路径 + 读取侧过滤。
+- **关联代码**：`backend/filecenter/models.py::File`、`backend/filecenter/services/file_service.py::_map_ext_to_usage`（L308-L320）、写入处 L274
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §2.3 / §五 A1
+- **状态**：✅ **已结（2026-12-04）**，**结论经二次修正（当日晚）** ——
+  初次拍板为「`File.type` 废弃，语义归 `usage_type` + 扩展名」；
+  复核代码后发现该表述**不准确**（把「文件形态」这个真实维度一并抹掉了）⇒
+  修正为 **`File.type` 整列消失**，三套语义各归其位：
+  ① **媒体类型**（image / video / document / other）→ **不存字段**，由 `mime_type` 推导；
+  ② **文件形态**（按扩展名猜出来的一组值，含上游遗留的 `trial_photo` 等）→ **删掉** —— 那是
+  `_map_ext_to_usage` **按扩展名猜业务**（pdf 一律"检测报告"）的结果，不该固化进字段；
+  ③ **业务种类**（mold / process / …）→ 归 **`File.usage_type`**（唯一的策略维度）。
+  现行口径见 [`file-domain-design.md`](file-domain-design.md) §2.3.1 / §七 #13
+
+#### Q16 · 文件域：`FileReference.business_type` 是否加受控枚举
+
+- **问题**：`business_type` 由前端自由传（`post.get("business_type")`）、**无任何校验** ⇒ 不可信，也不能作目录键。加受控枚举还是维持现状？
+- **影响面**：前端传参校验（改动面比 Q15 大）。
+- **关联代码**：`backend/filecenter/services/file_service.py` L52-L55、`backend/filecenter/models.py::FileReference`
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §3.3 / §五 A2
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**加受控枚举**；且因 `business_type` / `usage_type` 已成为**策略维度**，此项由「建议」**升级为「必须」**（见 [`file-domain-design.md`](file-domain-design.md) §5.3）
+
+#### Q17 · 文件域：归档包内文件能否单独取回
+
+- **问题**：压缩归档若把「某业务对象的全部资料」打成整包，被别处引用过的文件在归档后就取不到 ⇒ 归档包内文件能否**单独取回**（能 ⇒ 必须建归档包索引：文件 → 归档包路径 + 包内位置）？
+- **影响面**：压缩归档方案的必要配套；归档包索引表结构。
+- **关联代码**：`backend/filecenter/services/file_service.py`、`backend/filecenter/utils.py::build_storage_path`
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §3.5 / §五 A3
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**能单独取回** ⇒ 必须建**归档包索引**（文件 → 包路径 + 包内位置），`tar` 按成员提取。现行口径见 [`file-domain-design.md`](file-domain-design.md) §4.3
+
+#### Q18 · 文件域：同归属同种类再传一次 = 同一份 or 两份
+
+- **问题**：用户口径已定「**允许重复上传**」；此项定的是**允许之后如何区分**：
+  同一归属 + 同一 `usage_type` 再传一次，当「同一份资料」（覆盖 / 幂等）还是「两份资料」（并存 + 版本号）？
+  判据是**业务意图**（手误重传 vs 图纸改版），系统不能靠内容哈希猜 ⇒ 须显式采集。
+- **影响面**：要不要版本号与「替换」动作；列表重复项的消除。
+- **关联代码**：`backend/filecenter/services/file_service.py::_handle_single_file_upload`、`get_file_list_by_business`
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §2.3 / §五 A4
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**允许并存**，但判据按**批次边界**拆成两问：**批内合并成一份**（判据 = `storage_path` 相同）/ **跨批各存一份**（为批次自包含）。`md5` 天然区分「重复 vs 改版」⇒ 不需版本号字段。现行口径见 [`file-domain-design.md`](file-domain-design.md) §2.4 / §3.5
+
+#### Q19 · 文件域：删除策略 / 配额 / 策略载体 / 子域划分
+
+- **已结（2026-12-04）** —— 本轮一次性拍板五项：
+
+| # | 议题 | 拍板 |
+|---|---|---|
+| F1 | 删除策略档位 | 三档：`archive_only`（**默认**）/ `delete_soft` / `delete_hard` |
+| F2 | 保留期语义 | **与档位正交**：`purge_at = max(删除时刻, 创建时刻 + min_retention_days)` |
+| F3 | 策略定位 | **按租户**（`{company}` 一租户一行，**不含 `usage_type` 维度**）；理由：`usage_type` **动态**、租户存储**静态** ⇒ 策略键选稳定维度；将来种类集合稳定后再考虑细分 |
+| F4 | 配额默认值 | **未分配 = 无限制**（平台管理员在 `admin_companies` 侧逐步分配）|
+| F5 | 归档触发 | **手动 + 超配额提示可一键归档**（暂不做自动 —— 全库无 `celery` / `apscheduler`）|
+
+- **另定**：策略载体 = **DB 表**（租户级）+ `settings.py`（系统级兜底）；
+  子域 = `filecenter/space/`（判据：主语是「空间 / 批次」进 space，主语是「单个文件」进 filecenter）。
+- **现行口径**：[`file-domain-design.md`](file-domain-design.md) §四（归档与删除）/ §五（策略管理）
+
+#### Q20 · 文件域：归属是单层还是链式
+
+- **问题**：一份资料的**归属**是「归最近的那个业务对象」（单层），还是「沿链向上」（链式，如 项目→模具→文件）？
+  影响归属查询、归档边界的圈定方式、以及 `business_type` 枚举的取值范围。
+- **倾向**：**单层**（归属唯一、不可变；链式会让"归档一个模具"要跨项目边界）
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**单层**（归属只到最近的业务对象，不做链式）。
+  理由：① 归档单元 = 批次子树，与归属维度无关，物理层不需要链；② 链式会破坏「归属 1:N 且不可变」的性质；
+  ③ 「模具属于某产品」是主数据域的事实，文件域复制链 = 冗余 + 一致性维护成本。
+  ⚠️ **2026-12-04 当日晚补充**：原文末句「跨对象诉求用引用（多对多）」**已作废** ——
+  「引用」维度随后被取消（见 Q21）⇒ 上位聚合一律走 DB。
+  现行口径见 [`file-domain-design.md`](file-domain-design.md) §2.2.1
+
+#### Q21 · 文件域：`FileReference` 留不留（引用维度是否成立）
+
+- **问题**：现状用 `FileReference` 同时承载「归属」（business_id / business_type）与「引用」。
+  归属若要上移 `File`，这张表是否还有存在理由 —— 即「**一份资料同时挂多个业务对象**」是不是真实需求？
+- **影响面**：表结构（增删表）、迁移（存量引用如何回填归属）、全部按业务查文件的查询路径。
+- **关联代码**：`backend/filecenter/models.py::FileReference`、`backend/filecenter/services/file_service.py` L232 / L282 / L373-388
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §2.2.2
+- **状态**：✅ **已结（2026-12-04）** —— 用户确认**现实中不存在该用法** ⇒ **整表删除**，
+  归属直接落 `File.owner_business_type` / `File.owner_business_id`。
+  ⇒ 连带：维度由**三变二**（归属 / 业务种类）；归属查询**不再 join**；
+  租户过滤不再依赖 join（`File` 本带 `company`）；
+  **归属上移后引用表变成可选项** —— 将来若真需要「一份资料挂多处」，再加回来不影响主体。
+  ⚠️ **迁移待办**：现状 `FileReference` **无唯一约束** ⇒ 一份文件可能有多条引用 ⇒
+  拆到 `File` 上只能留一行 ⇒ **归属取哪一条须先定**（现行口径 §七 #23）。
+
+#### Q22 · 文件域：业务对象退场时，文件怎么办
+
+- **问题**：主数据删除一律 `soft_delete()`，**无一处处理文件** ⇒ 归属对象没了，文件仍在
+  （`is_deleted=False`、字节仍占盘、照常计入配额、前端照样查得到）。
+  文件的生命周期要不要与归属对象的生命周期挂钩？挂哪种？
+- **影响面**：主数据删除链路要回调文件域；孤儿文件的清理路径；前端「对象没了但文件还在」的呈现。
+- **关联代码**：`backend/masterdata/services/mold_service.py` L187-192（其余主数据同形）、
+  `backend/filecenter/services/file_service.py::delete_file`
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §4.9
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**对象退场 ⇒ 走租户删除策略**（**不新增规则**）：
+  `archive_only` → 随对象归档；`delete_soft` → 级联软删（按保留期清字节）；
+  `delete_hard` → 级联软删 + 到期即清。
+  「**保留为历史**」不是第三档 —— 它是「对象退场但资料要留」⇒ 由 **`usage_type` 声明豁免清理**
+  （记在**业务种类定义表**，不记在策略表）⇒ 规则总数不增加。
+
+#### Q23 · 文件域：`business_type` 与 `usage_type` 的枚举表形态
+
+- **问题**：两者取值**高度重叠**（现状只跑 mold / process 两类业务 ⇒ 恰好一一对应 ⇒ 看不出区别），
+  但语义不同 —— `business_type` 是**归属对象的类型**，`usage_type` 是**资料的性质**。
+  业务种类增加后即分离（工艺资料 `process` 挂在 `mold` / `injection_machine` / `polymer` 上时，
+  归属类型与资料性质的取值即不再一一对应）。
+  ⇒ 合成一张枚举表，还是两张？
+- **影响面**：枚举表表结构；新增业务种类时的配置动作；`owner_business_type` 的合法性校验。
+- **设计上下文**：[`file-domain-design.md`](file-domain-design.md) §5.5 / §八 U7
+- **状态**：✅ **已结（2026-12-04）** —— 拍板：**合成两张表**
+  （`BusinessKind` 归属对象类型 / `UsageKind` 业务种类，分表不合并，依据 Plan D3）；
+  两列各自受控、不可合并（取值重叠是巧合，不是同一维度）。
+  实施见 `backend/filecenter/models.py` 的 `BusinessKind` / `UsageKind`。
+
+---
+
 ### 二、一致性遗留待修（2026-11-23 `parameter_optimize.py` 一致性检查）
 
 | # | 问题 | 位置 | 影响面 | 建议 |
