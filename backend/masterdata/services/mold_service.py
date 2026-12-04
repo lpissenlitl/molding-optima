@@ -191,6 +191,16 @@ def delete_mold(company_id: int, mold_id: int) -> None:
         raise BizException(ERROR_DATA_NOT_FOUND, f"模具不存在: id={mold_id}")
     mold.soft_delete()
 
+    # 对象退场 ⇒ 走租户删除策略（设计文档 §4.9）
+    # 回调失败**不阻断**主数据软删（降级策略）
+    from filecenter.space.services import notify_owner_exit
+
+    notify_owner_exit(
+        company_id=company_id,
+        owner_business_type="mold",
+        owner_business_id=mold_id,
+    )
+
 
 def get_mold_list(
     company_id: int,

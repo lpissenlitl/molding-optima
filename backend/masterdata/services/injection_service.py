@@ -113,6 +113,16 @@ def delete_injection_machine(company_id: int, injection_machine_id: int) -> None
         raise BizException(ERROR_DATA_NOT_FOUND, f"注塑机不存在: id={injection_machine_id}")
     injection_machine.soft_delete()
 
+    # 对象退场 ⇒ 走租户删除策略（设计文档 §4.9）
+    # 回调失败**不阻断**主数据软删（降级策略）
+    from filecenter.space.services import notify_owner_exit
+
+    notify_owner_exit(
+        company_id=company_id,
+        owner_business_type="injection_machine",
+        owner_business_id=injection_machine_id,
+    )
+
 
 def get_injection_machine_list(
     company_id: int,

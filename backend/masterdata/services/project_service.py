@@ -57,6 +57,16 @@ def delete_project(company_id: int, project_id: int) -> None:
         raise BizException(ERROR_DATA_NOT_FOUND, f"项目不存在: id={project_id}")
     project.soft_delete()
 
+    # 对象退场 ⇒ 走租户删除策略（设计文档 §4.9）
+    # 回调失败**不阻断**主数据软删（降级策略）
+    from filecenter.space.services import notify_owner_exit
+
+    notify_owner_exit(
+        company_id=company_id,
+        owner_business_type="project",
+        owner_business_id=project_id,
+    )
+
 
 def get_project_list(
     company_id: int,

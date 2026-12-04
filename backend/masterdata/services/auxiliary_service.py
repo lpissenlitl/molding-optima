@@ -49,6 +49,16 @@ def delete_auxiliary_equipment(company_id: int, auxiliary_equipment_id: int) -> 
         raise BizException(ERROR_DATA_NOT_FOUND, f"辅助设备不存在: id={auxiliary_equipment_id}")
     auxiliary_equipment.soft_delete()
 
+    # 对象退场 ⇒ 走租户删除策略（设计文档 §4.9）
+    # 回调失败**不阻断**主数据软删（降级策略）
+    from filecenter.space.services import notify_owner_exit
+
+    notify_owner_exit(
+        company_id=company_id,
+        owner_business_type="auxiliary_equipment",
+        owner_business_id=auxiliary_equipment_id,
+    )
+
 
 def get_auxiliary_equipment_list(
     company_id: int,

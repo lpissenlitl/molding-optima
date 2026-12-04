@@ -49,6 +49,16 @@ def delete_filler(company_id: int, filler_id: int) -> None:
         raise BizException(ERROR_DATA_NOT_FOUND, f"填充物不存在: id={filler_id}")
     filler.soft_delete()
 
+    # 对象退场 ⇒ 走租户删除策略（设计文档 §4.9）
+    # 回调失败**不阻断**主数据软删（降级策略）
+    from filecenter.space.services import notify_owner_exit
+
+    notify_owner_exit(
+        company_id=company_id,
+        owner_business_type="filler",
+        owner_business_id=filler_id,
+    )
+
 
 def get_filler_list(
     company_id: int,
