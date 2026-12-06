@@ -94,6 +94,10 @@ DEMO_ORG_TREE = [
 # ============================================================================
 # Demo 角色
 # 设计：覆盖主要业务场景，每个角色对应一类员工
+#
+# ⚠️ 权限码清单必须与 ``identity/const.py::PERMISSIONS`` 对齐：
+#    引用了常量里不存在的码 ⇒ 该码不会落库 ⇒ 角色静默少权限。
+#    （RBAC 批次 2a 起，这里的码已剔除「从未实现」的模板残留模块。）
 # ============================================================================
 
 DEMO_ROLES = [
@@ -107,100 +111,104 @@ DEMO_ROLES = [
     {
         "name": "工程师",
         "code": "engineer",
-        "description": "模具 / 工艺 / 试模相关权限",
+        "description": "主数据负责人：模具 / 项目 / 设备 / 材料 全套读写",
         "permission_codes": [
-            # 模具管理
+            # 模具
             "mold_manage", "mold_list",
-            "review_mold", "add_mold", "update_mold", "delete_mold",
-            "review_moldflow", "review_trial_resume", "review_problem_resume",
-            "project_list", "review_project", "add_project", "update_project",
-            # 工艺管理
-            "process_manage", "process_list", "process_entry", "process_transplant",
-            # 机器 / 材料查看
-            "machine_manage", "review_machine", "review_auxiliary",
-            "polymer_manage", "review_polymer",
-            # 试模查看
-            "trial_manage", "trial_dashboard", "trial_list", "operate_record",
-            # 库存查看
-            "inventory_manage", "review_material", "review_inventory",
-            # 排程查看
-            "reservation_manage", "reservation_list",
-            "review_reservation", "review_schedule",
+            "view_mold", "create_mold", "update_mold", "delete_mold",
+            # 项目
+            "project_list",
+            "view_project", "create_project", "update_project", "delete_project",
+            # 注塑机
+            "equipment_manage", "injection_list",
+            "view_injection", "create_injection", "update_injection", "delete_injection",
+            # 辅机
+            "auxiliary_list",
+            "view_auxiliary", "create_auxiliary", "update_auxiliary", "delete_auxiliary",
+            # 塑料
+            "material_manage", "polymer_list",
+            "view_polymer", "create_polymer", "update_polymer", "delete_polymer",
+            # 填充物
+            "filler_list",
+            "view_filler", "create_filler", "update_filler", "delete_filler",
+        ],
+    },
+    {
+        "name": "工艺工程师",
+        "code": "process_engineer",
+        "description": "工艺域负责人：工艺档案 / 智能调机 / 工艺移植 / 规则中心",
+        "permission_codes": [
+            # 工艺档案
+            "process_manage", "process_library",
+            "view_process", "create_process", "update_process", "delete_process",
+            "archive_process", "feedback_process",
+            # 智能调机
+            "tuning_manage",
+            "view_tuning", "initialize_process", "optimize_process", "view_position_contract",
+            # 调机记录
+            "tuning_history", "view_tuning_record",
+            # 工艺移植
+            "transplant_manage", "view_transplant", "save_transplant",
+            # 规则中心（规则库 / 规则方法 / 规则关键字 / 专家规则）
+            "rule_manage",
+            "view_rule_library", "create_rule_library", "update_rule_library", "delete_rule_library",
+            "view_rule_method", "create_rule_method", "update_rule_method", "delete_rule_method",
+            "view_rule_keyword", "create_rule_keyword", "update_rule_keyword", "delete_rule_keyword",
+            "view_expert_rule",
         ],
     },
     {
         "name": "班组长",
         "code": "team_leader",
-        "description": "车间管理 / 排程 / 试模完备审批权限",
+        "description": "全域查看 + 候选规则审核",
         "permission_codes": [
-            # 模具查看
-            "review_mold", "review_moldflow", "review_trial_resume",
-            # 试模管理
-            "trial_manage", "trial_dashboard", "trial_plan", "trial_list",
-            # 试模完备
-            "readiness_list", "readiness_overview",
-            "trial_approval", "trial_approval_bz", "trial_approval_xz",
-            "mold_inspection", "trial_request",
-            "mold_handover", "confirm_readiness_mold",
-            # 排程 / 计划
-            "reservation_manage", "reservation_list", "reservation_board",
-            "review_reservation", "review_schedule",
-            "reservation_plan", "confirm_plan", "cancel_plan",
-            "submit_assignment", "review_reservation_plan",
-            "plan_list", "review_plan",
-            # 机器查看
-            "review_machine", "review_auxiliary",
+            # 模具 / 项目
+            "mold_manage", "mold_list", "view_mold",
+            "project_list", "view_project",
+            # 工艺档案 / 调机
+            "process_manage", "process_library", "view_process",
+            "tuning_manage", "view_tuning",
+            "tuning_history", "view_tuning_record",
+            # 设备
+            "equipment_manage", "injection_list", "view_injection",
+            "auxiliary_list", "view_auxiliary",
+            # 材料
+            "material_manage", "polymer_list", "view_polymer",
+            "filler_list", "view_filler",
+            # 候选规则审核
+            "mining_manage", "view_mining_rule",
+            "approve_mining_rule", "reject_mining_rule",
         ],
     },
     {
         "name": "质检员",
         "code": "qc",
-        "description": "试模报告 / 质检相关权限",
+        "description": "质量视角：模具 / 工艺档案查看 + 调机反馈",
         "permission_codes": [
-            # 模具查看
-            "review_mold", "review_moldflow", "review_trial_resume",
-            # 试模报告
-            "trial_manage", "trial_report", "trial_list",
-            "check_report", "download_report", "upload_report",
-            "trial_approval", "trial_approval_zj",
-            # 试模完备
-            "readiness_list", "readiness_overview", "confirm_readiness",
-            "operate_record",
-            # 工艺 / 库存查看
-            "process_manage", "process_list",
-            "inventory_manage", "review_material", "review_inventory",
+            "mold_manage", "mold_list", "view_mold",
+            "process_manage", "process_library", "view_process", "feedback_process",
+            "tuning_history", "view_tuning_record",
+            "material_manage", "polymer_list", "view_polymer",
+            "filler_list", "view_filler",
         ],
     },
     {
         "name": "销售",
         "code": "sales",
-        "description": "销售视角：模具 / 项目 / 约机查看",
+        "description": "销售视角：模具 / 项目查看",
         "permission_codes": [
-            "mold_manage", "mold_list", "review_mold",
-            "project_list", "review_project",
-            "reservation_manage", "reservation_board", "reservation_daily",
-            "reservation_list", "review_reservation",
-            "schedule_list", "review_schedule",
-            "trial_manage", "trial_dashboard",
-            "inventory_manage", "review_inventory",
+            "mold_manage", "mold_list", "view_mold",
+            "project_list", "view_project",
         ],
     },
     {
         "name": "采购",
         "code": "purchase",
-        "description": "采购视角：物料 / 库存 / 采购管理",
+        "description": "采购视角：材料 / 设备查看",
         "permission_codes": [
-            "inventory_manage",
-            "material_list", "review_material", "add_material", "update_material",
-            "inventory_list", "review_inventory", "add_inventory", "update_inventory",
-            "matrequisition_list", "review_matrequisition",
-            "add_matrequisition", "update_matrequisition",
-            "material_purchase", "review_material_purchase", "add_material_purchase",
-            "update_material_purchase", "approve_material_purchase",
-            "export_material_purchase",
-            "confirm_maintained_status", "confirm_received_status",
-            "packaging_material_list", "review_packaging_material", "update_packaging_material",
-            "polymer_manage", "polymer_list", "review_polymer",
+            "material_manage", "polymer_list", "view_polymer",
+            "filler_list", "view_filler",
+            "equipment_manage", "injection_list", "view_injection",
         ],
     },
 ]
@@ -227,6 +235,14 @@ DEMO_USERS = [
         "engineer_name": "Demo 工程师",
         "email": "demo_engineer@example.com",
         "role_code": "engineer",
+        "org_code": "rd_center",
+    },
+    {
+        "username": "demo_process_engineer",
+        "password": "demo123456",
+        "engineer_name": "Demo 工艺工程师",
+        "email": "demo_process_engineer@example.com",
+        "role_code": "process_engineer",
         "org_code": "rd_center",
     },
     {
@@ -391,18 +407,25 @@ def _make_hot_runner_gating(
     gate_count: int,
     location: str,
     diameter: float = 1.0,
+    cavity_projected_area: float = 0.0,
 ) -> dict:
     """生成一条热流道浇注系统数据(包含 1 个 cavity + 1 个 gate)。
-    Gate 关键尺寸采用圆点形状(diameter)。
+    Gate 关键尺寸采用圆形截面(diameter)。
     """
+    min_wall_thickness = ave_wall_thickness * 0.85
+    max_wall_thickness = ave_wall_thickness * 1.2
     return {
-        "runner_type": "热流道",
+        "runner_type": "hot_runner",
         "total_product_weight": total_product_weight,
         "hot_runner_supplier": "圣万提",
         "hot_runner_system_type": "针阀式",
         "hot_runner_manifold_zones": 4,
         "hot_runner_nozzle_count": cavity_count_per_shot,
-        "has_sequencing_control": False,
+        "has_sequencing_control": True,
+        "sequencing_control_method": "hot_runner_plc",
+        "valve_actuation_type": "hydraulic",
+        # 后端计算产物（注射重量 / 流道重量 / 投影面积）不在这里赋值：
+        # 由 masterdata.services.mold_service 在落库后按参数自动补算，口径只此一处。
         "cavities": [
             {
                 # === Cavity 字段（对应 backend/masterdata/models/mold.py::Cavity）===
@@ -411,9 +434,15 @@ def _make_hot_runner_gating(
                 "product_code": f"{product_name}-{shot_no:02d}",
                 "max_flow_length": max_flow_length,
                 "ave_wall_thickness": ave_wall_thickness,
-                "min_wall_thickness": ave_wall_thickness * 0.85,
-                "max_wall_thickness": ave_wall_thickness * 1.2,
+                "min_wall_thickness": min_wall_thickness,
+                "max_wall_thickness": max_wall_thickness,
+                "projected_area_per_cavity": cavity_projected_area,
                 "estimated_weight_per_cavity": estimated_weight_per_cavity,
+                # 可计算特征：L/t 比、壁厚变化率
+                "flow_ratio": round(max_flow_length / ave_wall_thickness, 2) if ave_wall_thickness else None,
+                "thickness_variation": round(
+                    (max_wall_thickness - min_wall_thickness) / ave_wall_thickness, 3
+                ) if ave_wall_thickness else None,
                 "gates": [
                     {
                         # === Gate 字段（对应 backend/masterdata/models/mold.py::Gate）===
@@ -444,18 +473,26 @@ def _make_cold_runner_gating(
     gate_count: int,
     location: str,
     diameter: float = 1.0,
+    cavity_projected_area: float = 0.0,
 ) -> dict:
     """生成一条冷流道浇注系统数据(包含 1 个 cavity + 1 个 gate)。
-    Gate 关键尺寸采用圆点形状(diameter)。
+    Gate 关键尺寸采用圆形截面(diameter)。
     """
+    min_wall_thickness = ave_wall_thickness * 0.85
+    max_wall_thickness = ave_wall_thickness * 1.2
     return {
-        "runner_type": "冷流道",
+        "runner_type": "cold_runner",
         "total_product_weight": total_product_weight,
         "runner_weight": runner_weight,
         "runner_length": runner_length,
         "sprue_bushing_outer_dia": 30.0,
         "sprue_bushing_bore_dia": 6.0,
         "sprue_bushing_radius": 15.0,
+        "sprue_bushing_angle": 3.0,
+        "sprue_bushing_material": "氮化不锈钢",
+        "sprue_bushing_standard": "JB/T 12584-2018",
+        # 后端计算产物（注射重量 / 流道重量 / 投影面积）不在这里赋值：
+        # 由 masterdata.services.mold_service 在落库后按参数自动补算，口径只此一处。
         "cavities": [
             {
                 # === Cavity 字段（对应 backend/masterdata/models/mold.py::Cavity）===
@@ -464,9 +501,15 @@ def _make_cold_runner_gating(
                 "product_code": f"{product_name}-{shot_no:02d}",
                 "max_flow_length": max_flow_length,
                 "ave_wall_thickness": ave_wall_thickness,
-                "min_wall_thickness": ave_wall_thickness * 0.85,
-                "max_wall_thickness": ave_wall_thickness * 1.2,
+                "min_wall_thickness": min_wall_thickness,
+                "max_wall_thickness": max_wall_thickness,
+                "projected_area_per_cavity": cavity_projected_area,
                 "estimated_weight_per_cavity": estimated_weight_per_cavity,
+                # 可计算特征：L/t 比、壁厚变化率
+                "flow_ratio": round(max_flow_length / ave_wall_thickness, 2) if ave_wall_thickness else None,
+                "thickness_variation": round(
+                    (max_wall_thickness - min_wall_thickness) / ave_wall_thickness, 3
+                ) if ave_wall_thickness else None,
                 "gates": [
                     {
                         # === Gate 字段（对应 backend/masterdata/models/mold.py::Gate）===
@@ -482,6 +525,181 @@ def _make_cold_runner_gating(
     }
 
 
+def _circuit_labels(circuit_count: int) -> str:
+    """冷却回路标签：C1,C2,...,Cn（用于标识各回路的连接器）。"""
+    return ",".join(f"C{i}" for i in range(1, circuit_count + 1))
+
+
+def _make_cooling(
+    cavity_type: str,
+    cavity_circuit_count: int,
+    cavity_layout: str,
+    cavity_pipe_diameter: float,
+    cavity_fitting_type: str,
+    core_type: str,
+    core_circuit_count: int,
+    core_layout: str,
+    core_pipe_diameter: float,
+    core_fitting_type: str,
+    seal_method: str = "O 型圈密封",
+) -> dict:
+    """生成一套冷却系统数据（型腔侧 + 型芯侧，与模具 1:1）。
+
+    连接器数量按「每回路进出水各一个」= 回路数 × 2；标签按回路编号 C1..Cn。
+    """
+    return {
+        # === 型腔侧冷却 ===
+        "cooling_cavity_type": cavity_type,
+        "cooling_cavity_circuit_count": cavity_circuit_count,
+        "cooling_cavity_layout": cavity_layout,
+        "cooling_cavity_pipe_diameter": cavity_pipe_diameter,
+        "cooling_cavity_fitting_type": cavity_fitting_type,
+        "cooling_cavity_fitting_count": cavity_circuit_count * 2,
+        "cooling_cavity_fitting_labels": _circuit_labels(cavity_circuit_count),
+        "cooling_cavity_fitting_seal_method": seal_method,
+        # === 型芯侧冷却 ===
+        "cooling_core_type": core_type,
+        "cooling_core_circuit_count": core_circuit_count,
+        "cooling_core_layout": core_layout,
+        "cooling_core_pipe_diameter": core_pipe_diameter,
+        "cooling_core_fitting_type": core_fitting_type,
+        "cooling_core_fitting_count": core_circuit_count * 2,
+        "cooling_core_fitting_labels": _circuit_labels(core_circuit_count),
+        "cooling_core_fitting_seal_method": seal_method,
+    }
+
+
+def _make_ejection(
+    ejection_type: str,
+    reset_method: str,
+    rod_hole_type: str,
+    rod_hole_diameter: float,
+    rod_hole_depth: float,
+    ejection_stroke: float,
+    estimated_ejection_force: float,
+    spacing_x: float = None,
+    spacing_y: float = None,
+    has_pre_ejection: bool = True,
+    pre_ejection_stroke: float = 20.0,
+) -> dict:
+    """生成一套顶出系统数据（与模具 1:1）。
+
+    ``spacing_x`` / ``spacing_y`` 仅「四点分布」有意义，其余顶棍孔类型留空。
+    """
+    return {
+        "ejection_type": ejection_type,
+        "reset_method": reset_method,
+        "ejector_rod_hole_type": rod_hole_type,
+        "ejector_rod_hole_diameter": rod_hole_diameter,
+        "ejector_rod_hole_depth": rod_hole_depth,
+        "ejector_rod_hole_spacing_x": spacing_x,
+        "ejector_rod_hole_spacing_y": spacing_y,
+        "ejection_stroke": ejection_stroke,
+        "has_pre_ejection": has_pre_ejection,
+        "pre_ejection_stroke": pre_ejection_stroke,
+        "estimated_ejection_force": estimated_ejection_force,
+    }
+
+
+# 模具尺寸档位 → 定位圈 / 导柱 / 吊装螺纹标准值
+MOLD_SIZE_PROFILE = {
+    "small": {
+        "locating_ring_outer_dia": 80.0,
+        "guide_pin_diameter": 20.0,
+        "handling_thread_size": "M20",
+        "handling_thread_depth": 30.0,
+    },
+    "medium": {
+        "locating_ring_outer_dia": 100.0,
+        "guide_pin_diameter": 25.0,
+        "handling_thread_size": "M24",
+        "handling_thread_depth": 36.0,
+    },
+    "large": {
+        "locating_ring_outer_dia": 125.0,
+        "guide_pin_diameter": 30.0,
+        "handling_thread_size": "M30",
+        "handling_thread_depth": 45.0,
+    },
+}
+
+
+def _make_mold_common(
+    size: str,
+    status: str,
+    product_model: str,
+    wbs: str,
+    total_injection_weight: float,
+    recommended_opening_stroke: float,
+    runner_separation_distance: float,
+    special_processes: Optional[list] = None,
+    part_removal_action: str = "robot",
+    mechanism: str = "none",
+) -> dict:
+    """生成模具基本信息里「演示数据通常留空、但导出必须完整」的字段。
+
+    定位圈 / 导柱 / 吊装螺纹等按尺寸档位取标准值，保证三套演示模具导出的
+    每一列都有值（导出完整性护栏依赖这一点）。
+
+    - ``runner_separation_distance``：流道与定模分离所需的开模距离，热流道为 0；
+    - ``special_processes``：特殊加工清单（英文逗号分隔的字符串列表）。
+    """
+    profile = MOLD_SIZE_PROFILE[size]
+    ring_outer = profile["locating_ring_outer_dia"]
+    return {
+        "status": status,
+        "total_injection_weight": total_injection_weight,
+        "mechanism": mechanism,
+        "special_processes": list(special_processes or []),
+        "product_model": product_model,
+        "part_removal_action": part_removal_action,
+        "runner_separation_distance": runner_separation_distance,
+        "recommended_opening_stroke": recommended_opening_stroke,
+        "wbs": wbs,
+        "handling_type": "lifting_stud",
+        "handling_thread_size": profile["handling_thread_size"],
+        "handling_thread_depth": profile["handling_thread_depth"],
+        "handling_point_count": 4,
+        "handling_position": "四角",
+        "locating_ring_outer_dia": ring_outer,
+        "locating_ring_inner_dia": ring_outer - 30.0,
+        "locating_ring_height": 25.0,
+        "locating_ring_material": "45# 钢",
+        "locating_ring_standard": "JB/T 12584-2018",
+        "mov_half_locating_ring_outer_dia": ring_outer,
+        "mov_half_locating_ring_inner_dia": ring_outer - 30.0,
+        "mov_half_locating_ring_height": 20.0,
+        "guide_pin_diameter": profile["guide_pin_diameter"],
+        "guide_pin_count": 4,
+        "has_precision_locator": True,
+        "locator_type": "taper_lock",
+        "locator_position": "四角",
+    }
+
+
+# ----------------------------------------------------------------------------
+# 早期 demo 数据的枚举订正表
+# ----------------------------------------------------------------------------
+# 早期 demo 数据用中文 / 自造标签入库（如 mold_type='二板式'、gate_shape='圆点'），
+# 这些值既不是 masterdata.const 的 code、也不是它的标签 ⇒ Excel 导出后回导会报
+# 「取值不在可选范围内」（共 21 条），导出→回导闭环断裂。
+# 现在统一改用 const 的 code，下表用于把库里已存在的旧值幂等订正回来。
+LEGACY_MOLD_ENUM_MAP = {
+    # 模具层
+    "mold_type": {"二板式": "injection", "三板式": "injection"},
+    "structure": {"热流道": "hot_runner", "冷流道": "cold_runner"},
+    # 浇注层
+    "runner_type": {"热流道": "hot_runner", "冷流道": "cold_runner"},
+    # 浇口层
+    "gate_type": {
+        "针阀式热浇口": "valve",
+        "点浇口": "pin",
+        "热针点浇口": "hot_tip",
+    },
+    "gate_shape": {"圆点": "circular"},
+}
+
+
 # ----------------------------------------------------------------------------
 # 模具（mold）—— 关联 project_id
 # 依赖项目：创建 mold 时需传入 project_id（从 DEMO_PROJECTS 查询获取）
@@ -489,11 +707,22 @@ def _make_cold_runner_gating(
 DEMO_MOLDS = [
     {
         # 单射模具演示（仪表盘主体外壳、单色）
+        **_make_mold_common(
+            size="large",
+            status="已量产",
+            product_model="仪表盘主体外壳-PC/ABS-2024",
+            wbs="PRJ-DEMO-001",
+            total_injection_weight=560.0,
+            recommended_opening_stroke=300.0,
+            runner_separation_distance=0.0,  # 热流道：随模脱模，无流道分离
+            special_processes=["氮气注射"],
+        ),
         "mold_no": "MOLD-DEMO-001",
         "mold_name": "仪表盘外壳模具",
-        "mold_type": "二板式",
-        "category": "大型模具",
-        "structure": "热流道",
+        # 枚举字段统一存 masterdata.const 的 code：Excel 导出时转中文标签，回导时反查回 code
+        "mold_type": "injection",
+        "category": "automotive",
+        "structure": "hot_runner",
         "cavity_layout": "1+1",
         "cavity_count": 2,
         "shot_count": 1,
@@ -508,6 +737,33 @@ DEMO_MOLDS = [
         "mold_weight": 4500,
         "min_clamping_force": 800,
         "project_code_ref": "PRJ-DEMO-001",
+        # 冷却系统（大型深腔件：型腔多程冷却 + 型芯单程直通）
+        "cooling_system": _make_cooling(
+            cavity_type="conventional",
+            cavity_circuit_count=6,
+            cavity_layout="multi_pass",
+            cavity_pipe_diameter=12.0,
+            cavity_fitting_type="din7665_m16x1.5",
+            core_type="conventional",
+            core_circuit_count=4,
+            core_layout="single_pass",
+            core_pipe_diameter=10.0,
+            core_fitting_type="din7665_m14x1.5",
+        ),
+        # 顶出系统（仪表盘外壳：四点分布顶针）
+        "ejection_system": _make_ejection(
+            ejection_type="pin",
+            reset_method="弹簧复位",
+            rod_hole_type="four_point",
+            rod_hole_diameter=12.0,
+            rod_hole_depth=250.0,
+            spacing_x=600.0,
+            spacing_y=450.0,
+            ejection_stroke=200.0,
+            estimated_ejection_force=1200.0,
+            has_pre_ejection=True,
+            pre_ejection_stroke=30.0,
+        ),
         "gating_systems": [
             _make_hot_runner_gating(
                 shot_no=1,
@@ -517,8 +773,8 @@ DEMO_MOLDS = [
                 estimated_weight_per_cavity=280.0,
                 max_flow_length=620.0,
                 ave_wall_thickness=3.5,
-                gate_type="针阀式热浇口",
-                gate_shape="圆点",
+                gate_type="valve",
+                gate_shape="circular",
                 gate_count=2,
                 location="主板中央",
                 diameter=1.2,
@@ -527,11 +783,21 @@ DEMO_MOLDS = [
     },
     {
         # 多射模具演示（双腔/多色/多材料场景，切换射次查看不同浇注系统）
+        **_make_mold_common(
+            size="medium",
+            status="已量产",
+            product_model="洗衣机控制面板-ABS-2024",
+            wbs="PRJ-DEMO-002",
+            total_injection_weight=355.0,  # 产品 320 + 流道 35
+            recommended_opening_stroke=150.0,
+            runner_separation_distance=5.0,  # 冷流道：需与定模分离
+            special_processes=["加压"],
+        ),
         "mold_no": "MOLD-DEMO-002",
         "mold_name": "家电外壳模具",
-        "mold_type": "三板式",
-        "category": "中型模具",
-        "structure": "冷流道",
+        "mold_type": "injection",
+        "category": "home_appliance",
+        "structure": "cold_runner",
         "cavity_layout": "2+2",
         "cavity_count": 4,
         "shot_count": 2,
@@ -546,6 +812,33 @@ DEMO_MOLDS = [
         "mold_weight": 1800,
         "min_clamping_force": 280,
         "project_code_ref": "PRJ-DEMO-002",
+        # 冷却系统（中型面板件：型腔与型芯均单程直通）
+        "cooling_system": _make_cooling(
+            cavity_type="conventional",
+            cavity_circuit_count=4,
+            cavity_layout="single_pass",
+            cavity_pipe_diameter=10.0,
+            cavity_fitting_type="din7665_m14x1.5",
+            core_type="conventional",
+            core_circuit_count=2,
+            core_layout="single_pass",
+            core_pipe_diameter=8.0,
+            core_fitting_type="din7665_m14x1.5",
+        ),
+        # 顶出系统（洗衣机面板：司筒顶出 + 四点分布）
+        "ejection_system": _make_ejection(
+            ejection_type="sleeve",
+            reset_method="弹簧复位",
+            rod_hole_type="four_point",
+            rod_hole_diameter=10.0,
+            rod_hole_depth=180.0,
+            spacing_x=350.0,
+            spacing_y=250.0,
+            ejection_stroke=120.0,
+            estimated_ejection_force=420.0,
+            has_pre_ejection=True,
+            pre_ejection_stroke=20.0,
+        ),
         "gating_systems": [
             _make_cold_runner_gating(
                 shot_no=1,
@@ -557,8 +850,8 @@ DEMO_MOLDS = [
                 estimated_weight_per_cavity=80.0,
                 max_flow_length=180.0,
                 ave_wall_thickness=2.5,
-                gate_type="点浇口",
-                gate_shape="圆点",
+                gate_type="pin",
+                gate_shape="circular",
                 gate_count=4,
                 location="顶面中心",
                 diameter=0.8,
@@ -573,8 +866,8 @@ DEMO_MOLDS = [
                 estimated_weight_per_cavity=80.0,
                 max_flow_length=180.0,
                 ave_wall_thickness=2.5,
-                gate_type="点浇口",
-                gate_shape="圆点",
+                gate_type="pin",
+                gate_shape="circular",
                 gate_count=4,
                 location="顶面中心",
                 diameter=0.8,
@@ -583,11 +876,21 @@ DEMO_MOLDS = [
     },
     {
         # 单射模具演示（薄壁包装）
+        **_make_mold_common(
+            size="small",
+            status="试模中",
+            product_model="一次性饭盒盖-PP-2024",
+            wbs="PRJ-DEMO-003",
+            total_injection_weight=128.0,
+            recommended_opening_stroke=60.0,
+            runner_separation_distance=0.0,  # 热流道：随模脱模，无流道分离
+            special_processes=["氮气注射"],
+        ),
         "mold_no": "MOLD-DEMO-003",
         "mold_name": "薄壁包装盒模具",
-        "mold_type": "三板式",
-        "category": "小型模具",
-        "structure": "热流道",
+        "mold_type": "injection",
+        "category": "packaging",
+        "structure": "hot_runner",
         "cavity_layout": "8+8",
         "cavity_count": 16,
         "shot_count": 1,
@@ -602,6 +905,31 @@ DEMO_MOLDS = [
         "mold_weight": 800,
         "min_clamping_force": 160,
         "project_code_ref": "PRJ-DEMO-003",
+        # 冷却系统（薄壁高产量：型腔随形冷却 + 型芯单程直通）
+        "cooling_system": _make_cooling(
+            cavity_type="conformal",
+            cavity_circuit_count=8,
+            cavity_layout="multi_pass",
+            cavity_pipe_diameter=8.0,
+            cavity_fitting_type="din7665_m14x1.5",
+            core_type="conventional",
+            core_circuit_count=4,
+            core_layout="single_pass",
+            core_pipe_diameter=8.0,
+            core_fitting_type="din7665_m14x1.5",
+        ),
+        # 顶出系统（薄壁饭盒盖：中心单孔顶针，行程小）
+        "ejection_system": _make_ejection(
+            ejection_type="pin",
+            reset_method="弹簧复位",
+            rod_hole_type="center_single",
+            rod_hole_diameter=6.0,
+            rod_hole_depth=60.0,
+            ejection_stroke=40.0,
+            estimated_ejection_force=60.0,
+            has_pre_ejection=True,
+            pre_ejection_stroke=10.0,
+        ),
         "gating_systems": [
             _make_hot_runner_gating(
                 shot_no=1,
@@ -611,8 +939,8 @@ DEMO_MOLDS = [
                 estimated_weight_per_cavity=8.0,
                 max_flow_length=80.0,
                 ave_wall_thickness=0.4,
-                gate_type="热针点浇口",
-                gate_shape="圆点",
+                gate_type="hot_tip",
+                gate_shape="circular",
                 gate_count=16,
                 location="顶面中心",
                 diameter=0.5,
@@ -1520,19 +1848,26 @@ class Command(BaseCommand):
                     is_deleted=False,
                 ).first()
                 if existing:
+                    # 已存在：补齐演示数据里新增的子模块（冷却 / 顶出），保证导出字段完整
+                    self._backfill_mold_subsystems(existing, item)
+                    # 已存在：把早期 demo 留下的非法枚举值订正回 const 的 code，保证可回导
+                    self._align_mold_enums(existing, item)
                     self.stdout.write(f"    - 已存在: {item['mold_no']}")
                     skipped_total += 1
                     continue
 
                 # 关联到对应 project_id（如果存在）
-                project_code_ref = item.pop("project_code_ref", None)
+                # 注意：不能用 item.pop —— item 就是模块级 DEMO_MOLDS 里的那个 dict，
+                # pop 会把 project_code_ref 永久删掉，第二次运行时模具就关联不上项目了。
+                payload = {k: v for k, v in item.items() if k != "project_code_ref"}
+                project_code_ref = item.get("project_code_ref")
                 if project_code_ref and project_code_ref in project_id_map:
-                    item["project_id"] = project_id_map[project_code_ref]
+                    payload["project_id"] = project_id_map[project_code_ref]
 
                 # mold_service.create_mold 需要 user 参数
                 mold_service.create_mold(
                     user=demo_admin,
-                    **item,
+                    **payload,
                 )
                 self.stdout.write(self.style.SUCCESS(f"    [OK] {item['mold_no']}"))
                 created_total += 1
@@ -1709,6 +2044,93 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"\n  [完成] 基础业务数据: 创建 {created_total}, 跳过 {skipped_total}"
         ))
+
+    def _backfill_mold_subsystems(self, mold, item: dict):
+        """给已存在的模具补齐缺失的冷却 / 顶出系统（子模块级自愈）。
+
+        场景：老版本 demo 数据只建了浇注系统，冷却 / 顶出系统缺失 ⇒
+        导出时这两个模块整块为空（字段看着像「没导出」）。这里只补缺失的，
+        已有记录不覆盖（可能有用户手工维护过的值）。
+        """
+        from masterdata.models import CoolingSystem, EjectionSystem
+
+        for key, model in (("cooling_system", CoolingSystem), ("ejection_system", EjectionSystem)):
+            payload = item.get(key)
+            if not payload:
+                continue
+            if model.objects.filter(mold=mold).exists():
+                continue
+            model.create_with_check(mold=mold, **payload)
+            self.stdout.write(f"      - 补齐 {item['mold_no']} 的 {key}")
+
+    @staticmethod
+    def _enum_is_legal(value, choices) -> bool:
+        """枚举值是否合法（等于某个 code 或某个中文标签）。空值视为合法（未填）。"""
+        if value in (None, ""):
+            return True
+        return any(value == code or value == label for code, label in choices)
+
+    def _align_mold_enums(self, mold, item: dict):
+        """把已存在模具里的非法枚举值订正为 const 的 code。
+
+        场景：早期 demo 数据用中文 / 自造标签入库（如 mold_type='二板式'），
+        这些值不在 const 的 code 集合内 ⇒ 导出后回导报「取值不在可选范围内」。
+
+        这里只订正**非法值**（既不是合法 code 也不是合法标签），合法值一律不动
+        （可能是用户手工维护过的）。深层枚举（浇注 / 浇口）按层级逐级订正。
+        """
+        from masterdata import const
+
+        changed = []
+
+        # --- 模具层：mold_type / category / structure ---
+        mold_enum_specs = (
+            ("mold_type", const.MOLD_TYPE_CHOICES),
+            ("category", const.MOLD_CATEGORY_CHOICES),
+            ("structure", const.MOLD_STRUCTURE_CHOICES),
+        )
+        mold_updates = {}
+        for field, choices in mold_enum_specs:
+            current = getattr(mold, field, None)
+            if self._enum_is_legal(current, choices):
+                continue
+            # 优先用演示数据定义的值；否则回退到旧值订正表
+            expected = item.get(field) or LEGACY_MOLD_ENUM_MAP.get(field, {}).get(current)
+            if not expected:
+                continue
+            mold_updates[field] = expected
+            changed.append(f"{field}: {current} → {expected}")
+        if mold_updates:
+            for field, value in mold_updates.items():
+                setattr(mold, field, value)
+            mold.save(update_fields=list(mold_updates.keys()))
+
+        # --- 浇注层 / 浇口层：按层级逐级订正 ---
+        for gating in mold.gating_systems.all():
+            current = getattr(gating, "runner_type", None)
+            expected = LEGACY_MOLD_ENUM_MAP["runner_type"].get(current)
+            if expected:
+                gating.runner_type = expected
+                gating.save(update_fields=["runner_type"])
+                changed.append(f"runner_type: {current} → {expected}")
+            for cavity in gating.cavities.all():
+                for gate in cavity.gates.all():
+                    gate_updates = {}
+                    for field in ("gate_type", "gate_shape"):
+                        current = getattr(gate, field, None)
+                        expected = LEGACY_MOLD_ENUM_MAP[field].get(current)
+                        if expected:
+                            gate_updates[field] = expected
+                            changed.append(f"{field}: {current} → {expected}")
+                    if gate_updates:
+                        for field, value in gate_updates.items():
+                            setattr(gate, field, value)
+                        gate.save(update_fields=list(gate_updates.keys()))
+
+        if changed:
+            self.stdout.write(
+                f"      - 订正 {item['mold_no']} 的枚举值: {'; '.join(changed)}"
+            )
 
     # ------------------------------------------------------------------
     # 工具方法

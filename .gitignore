@@ -33,8 +33,10 @@ __pycache__/
 *.py[cod]
 $py.class
 
-# Django migrations (保留 __init__.py，每个开发者本地 makemigrations 生成)
-*/migrations/0*.py
+# Django migrations **必须入库**（部署时 `migrate` 依赖它们建表）
+# ⚠️ 历史上此处有 `*/migrations/0*.py` —— 存量迁移因早已入库而侥幸没出事，
+#    但该规则会让此后新生成的迁移被 git 静默忽略 ⇒ 新环境 `migrate` 建不出表。
+#    已移除该规则；迁移文件改动请随代码一起提交。
 .python-version
 .venv/
 venv/
