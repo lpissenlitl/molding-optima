@@ -158,7 +158,13 @@ class RuleProfile:
         规则串，格式 `IF {defect}_{level} AND ... THEN {param}_{action}_{value}`。
         这是**规则内容的唯一权威载体** —— 数据来源只需保证这一份正确。
     priority : float
-        规则优先级（数值越大越优先）。
+        规则优先级（数值越大越优先）。**只做排序键**，不参与权重加权。
+    effectiveness : float
+        规则有效性（0~1）：这条经验有多可信。
+        挖掘规则（``source='rule_miner'``）= 挖掘出的实测置信度；
+        其余规则（专家人工维护等）= 1.0（中性 —— 没有实测有效性指标）。
+        【注意】人工规则的 ``confidence`` 字段默认值是 1.0，与实测值**不可区分**
+          ⇒ 不能靠数值判断来源，必须由来源标记（``source``）区分。
     conclusion_kind : str
         结论形态：`'numeric'`（数值结论）/ `'advisory'`（提示类结论）。
         按**结论形态**判定（能不能算出数值），不是规则库的组织维度。
@@ -187,6 +193,7 @@ class RuleProfile:
 
     rule_description: str
     priority: float = 1.0
+    effectiveness: float = 1.0
     conclusion_kind: str = 'numeric'
     specificity: int = 4
     source_ref: str = ''
@@ -237,6 +244,10 @@ def rule_profile_issues(p: RuleProfile) -> List[str]:
         float(p.priority)
     except (TypeError, ValueError):
         issues.append(f'priority={p.priority!r} 不是数值')
+    try:
+        float(p.effectiveness)
+    except (TypeError, ValueError):
+        issues.append(f'effectiveness={p.effectiveness!r} 不是数值')
     if p.conclusion_kind not in VALID_CONCLUSION_KINDS:
         issues.append(
             f'conclusion_kind={p.conclusion_kind!r} 非法'

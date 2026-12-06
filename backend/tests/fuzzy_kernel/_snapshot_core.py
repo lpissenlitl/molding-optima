@@ -45,6 +45,29 @@ from process.algorithms.fuzzy.engine import FuzzyEngine  # noqa: E402
 from process.services.optimize_chain.defect_selection import select_defect  # noqa: E402
 from process.algorithms.fuzzy.library.rules import RuleService  # noqa: E402
 
+
+def _num_repr(value):
+    """数值的稳定 repr —— numpy 标量先转成 Python float。
+
+    【注意】``repr(np.float64(5.0))`` 在 numpy 2.x 是 ``'np.float64(5.0)'``，
+      1.x 则是 ``'5.0'`` ⇒ 黄金快照会随 numpy 版本漂移（表现为“代码没改
+      但快照变了”）。本脚本的口径是「repr(float) 逐位比对」⇒ 统一转 float。
+    """
+    if isinstance(value, (np.floating, np.integer)):
+        value = float(value)
+    return repr(value)
+
+
+def _num_dict_repr(value):
+    """参数字典的稳定 repr（值里的 numpy 标量逐个转 float）。"""
+    if not isinstance(value, dict):
+        return _num_repr(value)
+    return repr({
+        k: (float(v) if isinstance(v, (np.floating, np.integer)) else v)
+        for k, v in value.items()
+    })
+
+
 OUT = sys.argv[1]
 snap = {}
 
@@ -287,10 +310,12 @@ for sname, rules in SCENARIOS:
                     # 【注意】数值必须进快照：之前只记了 param_name / direction / reason，
                     #    ⇒ 快照对**推荐值量级**与**置信度**的任何变化都是瞎的，
                     #    批 B 的量级修正在这里完全看不见。
-                    'current_value': repr(getattr(r, 'current_value', None)),
-                    'recommended_value': repr(getattr(r, 'recommended_value', None)),
-                    'confidence': repr(getattr(r, 'confidence', None)),
-                    'value': repr(getattr(r, 'value', None)),
+                    'current_value': _num_repr(
+                        getattr(r, 'current_value', None)),
+                    'recommended_value': _num_repr(
+                        getattr(r, 'recommended_value', None)),
+                    'confidence': _num_repr(getattr(r, 'confidence', None)),
+                    'value': _num_repr(getattr(r, 'value', None)),
                     'level': getattr(r, 'level', None),
                     'reason': getattr(r, 'reason', None),
                     'rule': getattr(r, 'rule', None),
@@ -315,6 +340,18 @@ from process.algorithms.fuzzy.fuzzy_core.models.nets import NumTskRuleNet  # noq
 _NET_HAS_PRIORITY_ARG = (
     len(inspect.signature(NumTskRuleNet.__init__).parameters) >= 4)
 
+# 内核契约探测：`RuleProfile` 有没有 `effectiveness` 字段（Q11 新增）。
+# 【注意】旧内核副本没有该字段 ⇒ 有效性探针必须跳过（否则构造时报 TypeError）。
+_HAS_EFFECTIVENESS = (
+    'effectiveness' in inspect.signature(RuleProfile.__init__).parameters)
+
+
+def _eff_kw(effectiveness):
+    """旧内核的 `RuleProfile` 没有 `effectiveness` 字段 ⇒ 不传该参数。"""
+    if not _HAS_EFFECTIVENESS:
+        return {}
+    return {'effectiveness': effectiveness}
+
 
 def _has_check_conclusion(rule_str: str) -> bool:
     """规则结论里有没有检查/弹窗类（`X_adjust_提示语` / `X_popup_xxx`）。
@@ -335,22 +372,31 @@ def _has_check_conclusion(rule_str: str) -> bool:
     return False
 
 
-def make_numtsk_net(rule_strs, keywords, priorities):
+def make_numtsk_net(rule_strs, keywords, priorities=None, effectivenesses=None):
     """按当前 net 的签名构造数值层网络（两侧通用，语义一致）。
 
     【注意】只喂「数值层该收」的规则（见 `_has_check_conclusion`）。
-    【注意】`rule_strs` 元素可以是规则串，也可以是 `(规则串, specificity)` 二元组
-       （批 B 补的特异级覆盖用）。
+    【注意】`rule_strs` 元素可以是：
+       - 规则串
+       - `(规则串, specificity)` 二元组（批 B 补的特异级覆盖用）
+       - `(规则串, specificity, priority)` 三元组（逐条 priority 覆盖用）
+       - `(规则串, specificity, priority, effectiveness)` 四元组（Q11 探针用）
     """
     kept = []
-    for item, p in zip(rule_strs, priorities):
+    for idx, item in enumerate(rule_strs):
+        p = 1.0 if priorities is None else priorities[idx]
+        e = 1.0 if effectivenesses is None else effectivenesses[idx]
         if isinstance(item, (tuple, list)):
             rule_str, specificity = item[0], int(item[1])
+            if len(item) > 2:
+                p = float(item[2])
+            if len(item) > 3:
+                e = float(item[3])
         else:
             rule_str, specificity = item, 4
         if _has_check_conclusion(rule_str):
             continue
-        kept.append((rule_str, specificity, p))
+        kept.append((rule_str, specificity, p, e))
     kept_strs = [k[0] for k in kept]
     kept_prios = [k[2] for k in kept]
     if _NET_HAS_PRIORITY_ARG:
@@ -360,12 +406,13 @@ def make_numtsk_net(rule_strs, keywords, priorities):
             [dict(k) for k in keywords],
             list(kept_prios),
         )
-    # 新签名：优先级走规则档案（rule.profile.priority）
+    # 新签名：优先级/有效性走规则档案（rule.profile.*）
     rules = [
         NumTskRule(
-            RuleProfile(rule_description=s, priority=p, specificity=spec),
+            RuleProfile(rule_description=s, priority=p, specificity=spec,
+                        **_eff_kw(e)),
             parse_rule(s))
-        for s, spec, p in kept
+        for s, spec, p, e in kept
     ]
     return NumTskRuleNet(rules, list(keywords))
 
@@ -380,8 +427,8 @@ for sname, rules in SCENARIOS:
                 results, extra = net.tsk_inference(ctx['process_parameter'])
                 act[key] = {
                     'results': [
-                        (str(r[0]), repr(r[1]), repr(r[2]))
-                        + ((repr(r[3]),) if len(r) > 3 else ())
+                        (str(r[0]), _num_repr(r[1]), _num_dict_repr(r[2]))
+                        + ((_num_repr(r[3]),) if len(r) > 3 else ())
                         for r in results
                     ],
                     'extra': repr(extra),
@@ -389,6 +436,49 @@ for sname, rules in SCENARIOS:
             except Exception as e:
                 act[key] = '%s: %s' % (type(e).__name__, e)
 put('activations', act)
+
+# ---------------- 5. Q11 口径探针 ----------------
+# 【注意】上面的 activations 场景里**所有规则同 priority** ⇒ 归一化时 priority
+#   在分子分母中约掉 ⇒ 那块快照**看不见** priority 口径的变化。
+#   这里专门构造「组内 priority / effectiveness 不同」的场景，把权重钉住。
+#
+# 两条规则输出同一参数（IP0_add_5）⇒ 同组竞争 ⇒ 归一化后组内权重之和为 1。
+PRIORITY_PROBE = [
+    ('IF IP0_high THEN IP0_add_5', 4, 5.0),
+    ('IF IP0_low THEN IP0_add_5', 4, 1.0),
+]
+# 有效性探针：priority 相同、effectiveness 取 0.2 / 0.9
+EFFECTIVENESS_PROBE = [
+    ('IF IP0_high THEN IP0_add_5', 4, 1.0, 0.2),
+    ('IF IP0_low THEN IP0_add_5', 4, 1.0, 0.9),
+]
+
+
+def _probe_block(items):
+    """跑一组探针规则，返回各 context 的激活度快照。"""
+    out = {}
+    for cname, ctx in CONTEXTS:
+        try:
+            net = make_numtsk_net(items, KEYWORDS)
+            results, extra = net.tsk_inference(ctx['process_parameter'])
+            out[cname] = {
+                'results': [
+                    (str(r[0]), _num_repr(r[1]), _num_dict_repr(r[2]))
+                    + ((_num_repr(r[3]),) if len(r) > 3 else ())
+                    for r in results
+                ],
+                'extra': repr(extra),
+            }
+        except Exception as e:
+            out[cname] = '%s: %s' % (type(e).__name__, e)
+    return out
+
+
+put('priority_gradient', _probe_block(PRIORITY_PROBE))
+if _HAS_EFFECTIVENESS:
+    put('effectiveness_gradient', _probe_block(EFFECTIVENESS_PROBE))
+else:
+    put('effectiveness_gradient', 'SKIP: 内核无 effectiveness 字段')
 
 with open(OUT, 'w', encoding='utf-8') as f:
     json.dump(snap, f, ensure_ascii=False, sort_keys=True, indent=1)
@@ -399,3 +489,4 @@ print('  tri_face    = %d 项' % snap['tri_face_count'])
 print('  defuzz_face = %d 项' % snap['defuzz_face_count'])
 print('  infer       = %d 个场景' % len(snap['infer']))
 print('  activations = %d 组' % len(snap['activations']))
+print('  priority_gradient = %d 组' % len(snap['priority_gradient']))

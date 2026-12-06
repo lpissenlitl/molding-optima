@@ -38,6 +38,25 @@ from process.algorithms.fuzzy.library.semantics import RuleService
 logger = logging.getLogger(__name__)
 
 
+def _mining_confidence(value: Any, source: str) -> Optional[float]:
+    """实测置信度（仅挖掘规则）—— 非挖掘来源一律 ``None``。
+
+    【注意】**人工规则的 ORM ``confidence`` 字段默认值是 1.0**，那不是实测值 ⇒
+      一律按「无实测指标」处理（``None``）。这样数据库来源与文件来源
+      转出的记录才能**逐字段相等**（文件来源本就没有挖掘规则）。
+
+    Args:
+        value: 原始置信度（ORM 属性 / dict 值）。
+        source: 规则来源标记。
+    """
+    if source != RuleService.MINING_RULE_SOURCE or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 # --- RuleRecordAdapter: ORM RuleMethod → RuleRecord ---
 
 class RuleRecordAdapter:
@@ -52,10 +71,14 @@ class RuleRecordAdapter:
 
     @staticmethod
     def to_record(method: Any) -> RuleRecord:
+        rule_source = getattr(method, 'source', None) or ''
         return RuleRecord(
             defect_code=getattr(method, 'defect_code', None) or '',
             rule_description=getattr(method, 'rule_description', None) or '',
             priority=float(getattr(method, 'priority', None) or 1.0),
+            confidence=_mining_confidence(
+                getattr(method, 'confidence', None), rule_source),
+            rule_source=rule_source,
             polymer_abbreviation=getattr(method, 'polymer_abbreviation', None),
             product_category=getattr(method, 'product_category', None),
             source_ref=f'RuleMethod:{getattr(method, "id", "")}',
@@ -72,10 +95,13 @@ class RuleRecordAdapter:
         【注意】``source_ref`` 用 ``file:<库码>#<规则主键>`` 格式（与数据库来源的
           ``RuleMethod:<id>`` 区分开）⇒ 溯源时能一眼看出这条规则来自哪个通道。
         """
+        rule_source = data.get('source') or ''
         return RuleRecord(
             defect_code=data.get('defect_code') or '',
             rule_description=data.get('rule_description') or '',
             priority=float(data.get('priority') or 1.0),
+            confidence=_mining_confidence(data.get('confidence'), rule_source),
+            rule_source=rule_source,
             polymer_abbreviation=data.get('polymer_abbreviation'),
             product_category=data.get('product_category'),
             source_ref=(data.get('source_ref')
@@ -170,6 +196,9 @@ class RuleAdapter:
         return RuleProfile(
             rule_description=rule_description,
             priority=float(record.priority or 1.0),
+            # 有效性：挖掘规则取实测置信度，人工规则为中性值
+            # （口径归 `RuleService.resolve_effectiveness`）
+            effectiveness=RuleService.resolve_effectiveness(record),
             conclusion_kind=RuleService.classify_conclusion_kind(
                 rule_description, parsed,
             ),

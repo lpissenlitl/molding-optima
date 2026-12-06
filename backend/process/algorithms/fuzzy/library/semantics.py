@@ -13,7 +13,7 @@
 既有引用路径不变。
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from process.algorithms.fuzzy.fuzzy_core.parsing import (
     classify_conclusion_kind as classify_kind,
@@ -45,6 +45,13 @@ class RuleService:
     #:   上下文侧「通用」= 当前模具没有明确产品大类 ⇒ 两边都按
     #:   「该维无具体信息」处理：不冲突、不计匹配。
     GENERIC_LABELS = frozenset({'通用'})
+
+    #: 挖掘规则的来源标记（对齐 `RuleMethod.source` 的 `rule_miner`）。
+    #:
+    #: 【注意】**这是判定「有没有实测有效性指标」的唯一依据**：
+    #:   人工规则的 ORM `confidence` 字段默认值是 1.0，与挖掘规则的实测值
+    #:   **不可区分** ⇒ 不能靠数值判断来源。
+    MINING_RULE_SOURCE = 'rule_miner'
 
     @staticmethod
     def is_generic_label(value: Optional[str]) -> bool:
@@ -230,6 +237,54 @@ class RuleService:
         if new_specificity != old_specificity:
             return new_specificity < old_specificity
         return new_priority > old_priority
+
+    @staticmethod
+    def resolve_effectiveness(record) -> float:
+        """规则的有效性（0~1）—— 这条经验有多可信。
+
+        口径：
+
+        - **挖掘规则**（``source='rule_miner'``）= 挖掘出的实测置信度
+          （Apriori confidence）；
+        - **其余规则**（专家人工维护 / 可移植 / 大模型生成）= 1.0（中性）——
+          它们没有实测有效性指标，不应因此被压低。
+
+        【注意】**不能靠 ``confidence`` 的数值判断来源**：人工规则的同名
+          ORM 字段默认值是 1.0，与实测值不可区分 ⇒ 只能看来源标记。
+
+        【注意】挖掘规则若没带置信度（脏数据）⇒ 按中性 1.0 处理：
+          **缺指标不等于无效** ⇒ 不猜、不压低。
+        """
+        if getattr(record, 'rule_source', '') != RuleService.MINING_RULE_SOURCE:
+            return 1.0
+        confidence = getattr(record, 'confidence', None)
+        if confidence is None:
+            return 1.0
+        try:
+            value = float(confidence)
+        except (TypeError, ValueError):
+            return 1.0
+        if value < 0.0:
+            return 0.0
+        if value > 1.0:
+            return 1.0
+        return value
+
+    @staticmethod
+    def mining_confidence_sort_key(record) -> Tuple[int, float]:
+        """同 priority 内的二级排序键：挖掘规则按实测置信度降序，其余靠后。
+
+        【注意】挖掘规则**有实测指标**、人工规则没有 ⇒ priority（人为优先级）
+          相同时，让有实测依据的排前面；人工规则之间保持原有顺序
+          （由 `list.sort` 的稳定性保证）。
+
+        【注意】**返回二元组而不是单个负数**：这里有两层语义 ——
+          「挖掘规则整体排在人工规则**前面**」+「挖掘规则**之间**按置信度降序」。
+          单一负数只能表达后者，会把「人工规则」与「低置信度挖掘规则」混在一档。
+        """
+        if getattr(record, 'rule_source', '') != RuleService.MINING_RULE_SOURCE:
+            return (1, 0.0)
+        return (0, -(getattr(record, 'confidence', None) or 0.0))
 
     @staticmethod
     def classify_conclusion_kind(

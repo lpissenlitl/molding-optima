@@ -60,18 +60,24 @@ def _assert_close(actual, expected, label, eps=1e-3):
         raise AssertionError(f'{label}: expected≈{expected}, actual={actual:.4f}')
 
 
-def _numtsk_net(rule_array, keywords, priorities):
+def _numtsk_net(rule_array, keywords, priorities=None, effectivenesses=None):
     """按当前 net 契约构造数值层网络（规则对象 + KeywordProfile）。
 
     【注意】net 不吃裸 dict：规则串由调用方转成 `NumTskRule`，
-    优先级随规则档案走（不单独传优先级数组）。
+    优先级 / 有效性随规则档案走（不单独传数组）。
     """
+    count = len(rule_array)
+    if priorities is None:
+        priorities = [1.0] * count
+    if effectivenesses is None:
+        effectivenesses = [1.0] * count
     rules = [
         NumTskRule(
-            RuleProfile(rule_description=r['rule_description'], priority=p),
+            RuleProfile(rule_description=r['rule_description'], priority=p,
+                       effectiveness=e),
             parse_rule(r['rule_description']),
         )
-        for r, p in zip(rule_array, priorities)
+        for r, p, e in zip(rule_array, priorities, effectivenesses)
     ]
     return NumTskRuleNet(rules, list(keywords))
 
@@ -163,7 +169,8 @@ def test_numtsk_inference():
     _assert_eq(extra, {}, 'no extra_dict for plain rule')
 
 
-def test_numtsk_inference_priority():
+def test_numtsk_inference_effectiveness():
+    """有效性参与加权：有效性高的规则占更大的组内权重、排更前。"""
     rule_array = [
         {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},
         {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},
@@ -171,21 +178,40 @@ def test_numtsk_inference_priority():
     keyword_array = [
         KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),
     ]
-    net = _numtsk_net(rule_array, keyword_array, [1.0, 3.0])
+    # priority 相同（1.0），只有有效性不同
+    net = _numtsk_net(rule_array, keyword_array, [1.0, 1.0], [0.2, 0.9])
     results, _ = net.predict({'inj_pres_1': 30}, top_k=2)
     _assert_eq(len(results), 2, 'result count == 2')
     _assert_eq(
         'inj_pres_1_add_15' in results[0][0], True,
-        'priority=3 规则排在前面',
+        '有效性 0.9 的规则排前面',
     )
-    # 反转优先级：结论必须跟着换，否则上面那条断言是空转
-    net_rev = _numtsk_net(rule_array, keyword_array, [3.0, 1.0])
+    # 反转有效性：结论必须跟着换，否则上面那条断言是空转
+    net_rev = _numtsk_net(rule_array, keyword_array, [1.0, 1.0], [0.9, 0.2])
     results_rev, _ = net_rev.predict({'inj_pres_1': 30}, top_k=2)
-    _assert_eq(len(results_rev), 2, 'reversed result count == 2')
     _assert_eq(
         'inj_pres_1_add_5' in results_rev[0][0], True,
-        '优先级反转后 add_5 排到前面',
+        '有效性反转后 add_5 排到前面',
     )
+
+
+def test_numtsk_priority_not_multiplier():
+    """priority 不再是乘数（只做排序键）—— 改 priority 不改组内权重。"""
+    rule_array = [
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},
+    ]
+    keyword_array = [
+        KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),
+    ]
+    net_low = _numtsk_net(rule_array, keyword_array, [1.0, 1.0])
+    net_high = _numtsk_net(rule_array, keyword_array, [1.0, 10.0])
+    res_low, _ = net_low.predict({'inj_pres_1': 30}, top_k=2)
+    res_high, _ = net_high.predict({'inj_pres_1': 30}, top_k=2)
+    _assert_close(float(res_low[0][1]), float(res_high[0][1]),
+                  'priority 不影响组内权重（第 1 条）')
+    _assert_close(float(res_low[1][1]), float(res_high[1][1]),
+                  'priority 不影响组内权重（第 2 条）')
 
 
 def test_fuzzy_rule_net():
@@ -222,7 +248,9 @@ def main():
         ('FuzzyRule parsing', test_fuzzy_rule_parse),
         ('NumTskRule parsing', test_numtsk_rule_parse),
         ('NumTskRuleNet inference', test_numtsk_inference),
-        ('NumTskRuleNet priority', test_numtsk_inference_priority),
+        ('NumTskRuleNet effectiveness', test_numtsk_inference_effectiveness),
+        ('NumTskRuleNet priority not multiplier',
+         test_numtsk_priority_not_multiplier),
         ('FuzzyRuleNet inference', test_fuzzy_rule_net),
         ('macros', test_macros),
     ]

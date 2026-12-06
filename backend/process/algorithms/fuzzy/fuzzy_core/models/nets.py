@@ -18,7 +18,7 @@
 **输入契约**：两个 net 都直接吃**契约对象**：
 - `FuzzyRuleNet(rules: List[FuzzyRule], keywords: List[KeywordProfile])`
 - `NumTskRuleNet(rules: List[NumTskRule], keywords: List[KeywordProfile])`
-  —— 优先级取自每条规则自己的档案 `rule.profile.priority`（外部不传数组）。
+  —— 有效性取自每条规则自己的档案 `rule.profile.effectiveness`（外部不传数组）。
 
 规则对象由**第 4 层 filter**（`fuzzy_core.rules_filter.build_rule_objects`）产出：
 net 不拆规则串，也不做分类（检查/弹窗类归提示层，不进数值层）。
@@ -361,7 +361,7 @@ class NumTskRuleNet:
     处理'条件模糊 + 结论数值/百分比'规则：
       1) 隶属度层
       2) 规则激活（prod 连接）
-      3) 归一化 + priority 加权
+      3) 归一化 + 有效性加权
       4) 结论层（sol_matrix × cur_params，百分比规则乘当前值）
     """
 
@@ -376,7 +376,7 @@ class NumTskRuleNet:
         keywords : list[KeywordProfile]
             论域元数据档案（参数名 / 档位数 / 论域 / 步长）。
 
-        优先级取自每条规则自己的档案 ``rule.profile.priority``（取值即快照）。
+        有效性取自每条规则自己的档案 ``rule.profile.effectiveness``（取值即快照）。
         """
         self.rule_dict = None
         self.pre_set = None
@@ -387,7 +387,7 @@ class NumTskRuleNet:
         # 数值规则为 0，百分比规则为 1
         self.rule_classify = []
         self.rule_solution = []
-        self.priority_array = []
+        self.effectiveness_array = []
         self.resolve_input_paras(rules, keywords)
         self.connected_matrix = None
         self.solution_matrix = None
@@ -402,7 +402,7 @@ class NumTskRuleNet:
         提示类，根本不会进数值层。
 
         跳过规则的责任归第 4 层：被排除的规则**根本不会出现在这个列表里**
-        ⇒ 下标天然连续、priority 天然对齐。矩阵按 rule_nums 行开，
+        ⇒ 下标天然连续、effectiveness 天然对齐。矩阵按 rule_nums 行开，
         下标有空洞会导致行号错位甚至越界被丢。
         """
         self.rule_dict = {}
@@ -410,7 +410,7 @@ class NumTskRuleNet:
         self.sol_set = set()
         self.rule_solution = []
         self.rule_classify = []
-        priorities = []
+        effectivenesses = []
         specificities = []
 
         for rule in rules:
@@ -419,8 +419,10 @@ class NumTskRuleNet:
             # 数值规则为 0，百分比规则为 1
             self.rule_classify.append(
                 1 if '%' in rule.profile.rule_description else 0)
-            # 优先级取自规则档案（取值即快照）
-            priorities.append(float(rule.profile.priority))
+            # 有效性取自规则档案（取值即快照）
+            # 【注意】`getattr` 兜底：外部构造的档案若没有该字段 ⇒ 按中性 1.0
+            effectivenesses.append(
+                float(getattr(rule.profile, 'effectiveness', 1.0)))
             # 特异级取自规则档案（用于匹配度权重，见 `macros.specificity_weight`）
             spec = getattr(rule.profile, 'specificity', 4)
             specificities.append(int(spec) if spec else 4)
@@ -432,7 +434,7 @@ class NumTskRuleNet:
             )
 
         self.rule_nums = len(self.rule_dict)
-        self.priority_array = priorities
+        self.effectiveness_array = effectivenesses
         self.specificity_array = specificities
 
         self.pre_dict = defaultdict(dict)
@@ -593,15 +595,15 @@ class NumTskRuleNet:
                      - ``group_weight``：该规则在它所属**输出参数组**里的占比
                        （同组之和 = 1）⇒ 聚合层裸累加 = 加权平均。
                      - ``raw_activation``：**原始激活度** $a_i$（前件隶属度之积），
-                       不含 priority / specificity 乘数 ⇒ 供置信度使用。
+                       不含 specificity / effectiveness 乘数 ⇒ 供置信度使用。
             extra_dict: **恒空**（保留仅为返回值签名兼容）
-
-        优先级**只有一个来源**：每条规则自己的档案 `rule.profile.priority`
-        （构造时已固化进 `self.priority_array`）。
-        这里刻意不开放「外部注入优先级数组」的口子 —— 否则同一批规则存在
-        两套优先级，net 内部算出来的权重与规则档案会对不上。
+        
+        有效性**只有一个来源**：每条规则自己的档案 `rule.profile.effectiveness`
+        （构造时已固化进 `self.effectiveness_array`）。
+        这里刻意不开放「外部注入有效性数组」的口子 —— 否则同一批规则存在
+        两套有效性，net 内部算出来的权重与规则档案会对不上。
         """
-        priority_array = self.priority_array
+        effectiveness_array = self.effectiveness_array
 
         # 第一层（隶属度层）
         num_degrees = self.connected_matrix.shape[1]
@@ -746,16 +748,20 @@ class NumTskRuleNet:
         #   分组后每个输出参数组内独立归一化 ⇒ 组内权重和恒为 1 ⇒
         #   聚合层裸累加 = **加权平均**，推荐量级与规则总数脱钩。
         #
-        # 匹配度权重（specificity）与 priority 是同类乘数，但含义不同：
-        #   priority 是**人为设定的优先级**，specificity 是**匹配程度**
-        #   （越精确越该被采信）。两者相乘后再归一化。
+        # 匹配度权重（specificity）与有效性（effectiveness）是同类乘数，但含义不同：
+        #   specificity 是**匹配程度**（越精确越该被采信），
+        #   effectiveness 是**这条经验有多可信**（挖掘规则 = 实测置信度）。
+        #   两者相乘后再归一化。
+        # 【注意】**priority 不再参与加权**：它只做排序键（人为设定的先后）。
+        #   此前它同时是乘数（一字两用），且把挖掘规则（priority 恒为 1）的
+        #   权重上限锁死 ⇒ 挖出来的有效性在推理侧完全无法体现。
         spec_weights = np.asarray(
             [specificity_weight(s) for s in self.specificity_array], dtype=float)
         # M-1 的 β 乘进 raw（权重式）
-        #   `raw = μ × priority × specificity × β_r`
+        #   `raw = μ × specificity × effectiveness × β_r`
         #   β 必须乘在**归一化之前**：若在归一化后再压占比，
         #      占比会被重新摊平 ⇒ 降权完全失效。
-        raw = (rule_activations * np.asarray(priority_array) * spec_weights
+        raw = (rule_activations * np.asarray(effectiveness_array) * spec_weights
                * m1_beta)
 
         # 绝对激活度下限（**与池大小无关**）：
@@ -765,7 +771,7 @@ class NumTskRuleNet:
         #      只要**独占某个输出参数组**，就会拿到组内占比 1.0 ⇒ 反而独占
         #      100% 的建议权重，把「几乎没匹配上」变成满额建议。
         #      这道闸必须显式存在，否则 C2 回归锁（低激活度不产出结论）失效。
-        #   判据用**原始激活度**（不含 priority / specificity 乘数）——
+        #   判据用**原始激活度**（不含 specificity / effectiveness 乘数）——
         #   「这条规则到底匹配得多准」与人为权重无关。
         #   这道闸（**输入侧绝对强度**）与下面「组内占比」那道闸**量纲不同**：
         #      一个是绝对强度，一个是相对份额 ⇒ 各自独立取值

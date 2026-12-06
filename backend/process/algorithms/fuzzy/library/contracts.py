@@ -97,6 +97,13 @@ class RuleRecord:
         规则串（`IF {defect}_{level} AND ... THEN {param}_{action}_{value}`）。
     priority : float
         规则优先级（数值越大越优先）。
+    confidence : Optional[float]
+        规则的**实测**置信度（挖掘规则 = Apriori confidence；其余规则 = None）。
+        【注意】人工规则的同名 ORM 字段默认值是 1.0，**那不是实测值** ⇒
+          不能拿数值判断来源，必须配 `rule_source` 一起看。
+    rule_source : str
+        规则来源标记（对齐 `RuleMethod.source`：expert / rule_miner / llm / portable）。
+        判定「这条规则有没有实测有效性指标」的**唯一依据**。
     polymer_abbreviation : Optional[str]
         规则标注的聚合物缩写（None 或字面值「通用」= 该维通用）。
     product_category : Optional[str]
@@ -108,6 +115,8 @@ class RuleRecord:
     defect_code: str = ''
     rule_description: str = ''
     priority: float = 1.0
+    confidence: Optional[float] = None
+    rule_source: str = ''
     polymer_abbreviation: Optional[str] = None
     product_category: Optional[str] = None
     source_ref: str = ''

@@ -68,18 +68,24 @@ def _kw_of(name, lvl=5, min_val=0, max_val=200, step=10):
                           min_val=min_val, max_val=max_val, step=step)
 
 
-def _numtsk_net(rule_array, keywords, priorities):
+def _numtsk_net(rule_array, keywords, priorities=None, effectivenesses=None):
     """按当前 net 契约构造数值层网络（规则对象 + KeywordProfile）。
 
     【注意】net 不吃裸 dict：规则串由调用方转成 `NumTskRule`，
-    优先级随规则档案走（不单独传优先级数组）。
+    优先级 / 有效性随规则档案走（不单独传数组）。
     """
+    count = len(rule_array)
+    if priorities is None:
+        priorities = [1.0] * count
+    if effectivenesses is None:
+        effectivenesses = [1.0] * count
     rules = [
         NumTskRule(
-            RuleProfile(rule_description=r['rule_description'], priority=p),
+            RuleProfile(rule_description=r['rule_description'], priority=p,
+                       effectiveness=e),
             parse_rule(r['rule_description']),
         )
-        for r, p in zip(rule_array, priorities)
+        for r, p, e in zip(rule_array, priorities, effectivenesses)
     ]
     return NumTskRuleNet(rules, list(keywords))
 
@@ -157,18 +163,22 @@ def test_advisory_layer_produces_conclusion():
     assert len(results) >= 1, f'期望至少 1 条结果，实际 {len(results)}'
 
 
-def test_priority_ordering():
-    """优先级加权：priority=3 的规则排第一。"""
+def test_effectiveness_ordering():
+    """有效性加权：有效性高的规则排第一。
+
+    【注意】priority 此前**同时**是乘数，现已回归「纯排序键」
+      （见 `fuzzy_core/models/nets.py` 第三层）⇒ 加权口径改用 effectiveness。
+    """
     rule_array = [
-        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},   # priority=1
-        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},  # priority=3
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},   # eff=0.2
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},  # eff=0.9
     ]
     keyword_array = [_kw(5)]
 
-    net = _numtsk_net(rule_array, keyword_array, [1.0, 3.0])
+    net = _numtsk_net(rule_array, keyword_array, [1.0, 1.0], [0.2, 0.9])
     results, _ = net.predict({'inj_pres_1': 30}, top_k=2)
 
-    assert 'add_15' in results[0][0], f'priority=3 应胜出，但 {results[0][0]}'
+    assert 'add_15' in results[0][0], f'有效性 0.9 应胜出，但 {results[0][0]}'
 
 
 # ---------------------------------------------------------------------------
@@ -239,27 +249,27 @@ def test_b3_low_high_separable():
     )
 
 
-def test_b4_priority_assertion_not_vacuous():
-    """B4: priority 真断言 —— 反转优先级后顺序**必须反转**。
+def test_b4_effectiveness_assertion_not_vacuous():
+    """B4: 有效性真断言 —— 反转有效性后顺序**必须反转**。
 
-    若只断言「priority 高者胜出」，一旦前件全被跳过导致激活度全 0，排序会
+    若只断言「有效性高者胜出」，一旦前件全被跳过导致激活度全 0，排序会
     退化成**输入顺序**，断言恒真 ⇒ 变成空转断言。这里用反转做证伪。
     """
     rule_array = [
-        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},   # priority=1
-        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},  # priority=3
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_5'},   # eff=0.2
+        {'rule_description': 'IF inj_pres_1_low THEN inj_pres_1_add_15'},  # eff=0.9
     ]
     kw = [_kw(5)]
 
-    net_a = _numtsk_net(rule_array, kw, [1.0, 3.0])
+    net_a = _numtsk_net(rule_array, kw, [1.0, 1.0], [0.2, 0.9])
     res_a, _ = net_a.predict({'inj_pres_1': 50}, top_k=2)
-    assert 'add_15' in res_a[0][0], f'priority=3 应胜出，实际 {res_a[0][0]}'
+    assert 'add_15' in res_a[0][0], f'有效性 0.9 应胜出，实际 {res_a[0][0]}'
 
-    net_b = _numtsk_net(rule_array, kw, [3.0, 1.0])
+    net_b = _numtsk_net(rule_array, kw, [1.0, 1.0], [0.9, 0.2])
     res_b, _ = net_b.predict({'inj_pres_1': 50}, top_k=2)
-    assert 'add_5' in res_b[0][0], f'priority 反转后 add_5 应胜出，实际 {res_b[0][0]}'
+    assert 'add_5' in res_b[0][0], f'有效性反转后 add_5 应胜出，实际 {res_b[0][0]}'
 
-    assert res_a[0][0] != res_b[0][0], '优先级反转后输出顺序未变 ⇒ 断言空转'
+    assert res_a[0][0] != res_b[0][0], '有效性反转后输出顺序未变 ⇒ 断言空转'
 
 
 def test_b5_three_level_compat():

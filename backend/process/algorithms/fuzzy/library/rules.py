@@ -31,7 +31,6 @@ from process.algorithms.fuzzy.library.semantics import RuleService
 from process.models.rules import RuleLibrary, RuleMethod
 
 
-
 # --- RuleQueryService: 查询侧（只访问数据库，不含业务判断） ---
 
 def _index_add(index: LibraryIndex, lib: RuleLibrary) -> None:
@@ -121,7 +120,8 @@ class RuleQueryService:
           （该维不设限）。⇒ 判定统一走 ``RuleService.is_generic_label``
           （NULL **或** 字面值「通用」都算通用），**不要**在本层另写一套。
 
-        排序：``priority`` 降序、``id`` 升序（与文件来源的排序口径一致）。
+        排序：``priority`` 降序、``id`` 升序（与文件来源的排序口径一致）；
+        **同 priority 内**再按实测置信度降序（挖掘规则在前）。
         """
         qs = RuleMethod.objects.filter(
             rule_library_id=library_id,
@@ -130,7 +130,11 @@ class RuleQueryService:
             is_deleted=False,
         )
         methods = list(qs.order_by('-priority', 'id'))
-        return [RuleRecordAdapter.to_record(m) for m in methods]
+        records = [RuleRecordAdapter.to_record(m) for m in methods]
+        # 同 priority 内的二级键（挖掘规则按实测置信度降序）
+        # 【注意】`sort` 是**稳定**排序 ⇒ 二级键相同时保持上一步的 id 升序。
+        records.sort(key=RuleService.mining_confidence_sort_key)
+        return records
 
     @staticmethod
     def get_all_libraries() -> List[RuleLibrary]:
