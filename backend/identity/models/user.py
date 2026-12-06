@@ -286,9 +286,22 @@ class Permission(TracedModel):
     
     @classmethod
     def sync_permissions(cls):
-        
+        """把 ``PERMISSIONS`` 常量同步到权限表。
+
+        做两件事：
+
+        1. **同步** —— 常量里的每个码 ``update_or_create``。
+           ``defaults=perm`` 带 ``is_active=True`` ⇒ 常量是真相源，
+           常量里还在的码一定保持启用（即使之前被手动失活过也会被拉回）。
+        2. **失活清理** —— 常量里已删除、但库里还留着的旧码 ⇒ ``is_active=False``。
+           **不物理删除**：保留记录可追溯（历史 ``RolePermission`` 仍能对上号），
+           只是不再参与鉴权（``Role.get_permissions()`` 只取 ``is_active=True`` 的码）。
+
+        没有第 2 步的话：把码从常量里删掉，库里会**永久滞留**，
+        授权界面会继续显示这些已无实现的菜单，点进去才发现是空的。
+        """
         from identity.const import PERMISSIONS
-        
+
         for perm in PERMISSIONS:
             obj, created = Permission.objects.update_or_create(
                 code=perm["code"],
@@ -296,6 +309,17 @@ class Permission(TracedModel):
             )
             status = "创建" if created else "更新"
             logger.info(f'{status}: {perm["name"]} ({perm["code"]})')
+
+        # ---- 失活清理：常量里已移除、库里还留着的旧码 ----
+        valid_codes = {perm["code"] for perm in PERMISSIONS}
+        stale_qs = cls.objects.exclude(code__in=valid_codes).filter(is_active=True)
+        stale_count = stale_qs.count()
+        if stale_count:
+            stale_qs.update(is_active=False)
+            logger.info(
+                f'失活: {stale_count} 条权限码已从 PERMISSIONS 常量移除，'
+                f'已置 is_active=False（保留记录，不再参与鉴权）'
+            )
 
     class Meta:
         verbose_name = "权限"

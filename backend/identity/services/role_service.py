@@ -14,35 +14,40 @@ from django.db.models import Max
 
 
 ALL_PERMISSION_CACHE = None
+
+# 权限管理（admin 域）的权限码 —— 这些码不出现在「给角色分配业务权限」的树里，
+# 由 ``require_admin`` 单独把关。
+# ⚠️ 与 ``identity/const.py::PERMISSIONS`` 的 admin 分段**必须保持一致**：
+#    改名时两边同步改，否则管理域的码会漏出到业务权限树。
 ADMIN_PERMISSION_CODES = [
     # 权限管理根菜单
     "permission_manage",
 
     # 公司管理
     "company_manage",
-    "review_company",
-    "add_company",
+    "view_company",
+    "create_company",
     "delete_company",
     "update_company",
 
     # 部门管理
     "department_manage",
-    "review_department",
-    "add_department",
+    "view_department",
+    "create_department",
     "delete_department",
     "update_department",
 
     # 角色管理
     "role_manage",
-    "review_role",
-    "add_role",
+    "view_role",
+    "create_role",
     "delete_role",
     "update_role",
 
     # 用户管理
     "user_manage",
-    "review_user",
-    "add_user",
+    "view_user",
+    "create_user",
     "delete_user",
     "update_user",
 ]
@@ -150,8 +155,8 @@ def create_role(
 
             # 权限管理（部门、角色、用户）
             "permission_manage",  # 前端导航栏目录-用户管理(权限管理)
-            "review_department",  # 获取组织id
-            "review_role",        # 获取角色id
+            "view_department",    # 获取组织id
+            "view_role",          # 获取角色id
             "user_manage"         # 用户管理界面
         ]
         all_permission_codes = list(set(basic_permission_codes + (permission_codes or [])))

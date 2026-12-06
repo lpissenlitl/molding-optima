@@ -4,7 +4,7 @@
     python manage.py init_platform
 
 功能：
-    1. 同步 const.PERMISSIONS → Permission 表（200+ 条权限）
+    1. 同步 const.PERMISSIONS → Permission 表（权限清单以 const.PERMISSIONS 为准）
     2. 创建 system_demo 公司（演示/试用专用，所有游客共享）
     3. 创建游客角色（属于 system_demo，绑定查看类权限）
     4. 创建超级管理员用户（is_superuser=True，平台级用户）
@@ -173,9 +173,9 @@ class Command(BaseCommand):
 
         权限范围：
         - 所有 type='menu' 的权限（业务模块）→ 游客能看见菜单入口
-        - 所有 code 以 'review_' 开头的权限 → 游客能查看数据列表
+        - 所有 code 以 'view_' 开头的权限 → 游客能查看数据列表
         - 排除 module='admin'（权限/部门/角色/用户管理仅租户管理员和超管可访问）
-        - 不绑定 button 类权限（add_/update_/delete_/approve_ 等）→ 不能修改数据
+        - 不绑定 button 类权限（create_/update_/delete_/approve_ 等）→ 不能修改数据
         """
         from django.db.models import Q
         from identity.models.user import Role, RolePermission, Permission
@@ -200,7 +200,7 @@ class Command(BaseCommand):
         # - 删除：游客角色已绑定但 const 中不再属于游客范围的权限
         # 这样 init_platform 可以幂等地响应 const.PERMISSIONS 的变更
         target_perms = Permission.objects.filter(
-            Q(type="menu") | Q(code__startswith="review_"),
+            Q(type="menu") | Q(code__startswith="view_"),
             is_active=True,
         ).exclude(module="admin")
         target_codes = set(target_perms.values_list("code", flat=True))
@@ -227,8 +227,8 @@ class Command(BaseCommand):
             f"  [OK] 权限同步: 总 {total} 条, 新增 {len(to_add)} 条, 删除 {len(to_remove)} 条"
         )
         self.stdout.write(self.style.WARNING(
-            "  [提示] 游客权限范围：所有业务菜单 + review_类权限\n"
-            "     - 可查看业务数据（mold / reservation / process 等）\n"
+            "  [提示] 游客权限范围：所有业务菜单 + view_类权限\n"
+            "     - 可查看业务数据（mold / process / equipment / material 等）\n"
             "     - 不可增删改（无 button 权限）\n"
             "     - 不可访问 admin 模块（仅租户管理员和超管可见）"
         ))

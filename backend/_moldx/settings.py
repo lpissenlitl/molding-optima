@@ -152,6 +152,17 @@ FILE_MIN_RETENTION_DAYS = 0
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
 
+# RBAC 权限强制开关
+# ---------------------------------------------------------------------------
+# RBAC 批次 1：装饰器（require_permission）已就绪，但**业务视图尚未接线**。
+# 本开关是接线时的「影子模式」：
+#   False（默认）= 权限码只做记录（warning 日志），不拦截 ⇒ 当前行为不变
+#   True            = 真正拦截：无权限码 ⇒ 403
+# 接线顺序建议：先挂装饰器（开关保持 False，跑一轮看日志里的影响面），
+#              确认权限码配齐后再置 True。
+# ---------------------------------------------------------------------------
+RBAC_ENFORCEMENT_ENABLED = False
+
 # Logging
 LOG_DIR = BASE_DIR / 'logs'
 LOG_DIR.mkdir(parents=True, exist_ok=True)
