@@ -116,7 +116,11 @@ jobs:
         run: python manage.py init_demo_process --count 2
 
       - name: pytest
-        run: python -m pytest tests -q
+        # 【注意】**必须同时跑 `process`**：单元测试不只在 `tests/` 下 ——
+        #   `process/algorithms/fuzzy/**/tests/` 里还有内核与转换层的用例
+        #   （含推理口径的回归锁：乘数口径 / 有效性口径 / 转换层一致性）
+        #   ⇒ 只跑 `tests` 会漏掉它们，改内核时闸门看不到回归。
+        run: python -m pytest tests process -q
 
       - name: Guard scripts
         # 护栏是独立脚本（自带退出码），pytest 不收集 ⇒ 必须逐个跑。
