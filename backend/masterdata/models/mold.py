@@ -151,6 +151,9 @@ class GatingSystem(AbstractBaseModel):
     class Meta:
         verbose_name = "浇注系统"
         verbose_name_plural = "浇注系统"
+        # 顺序即身份：射的身份由它在列表里的位置表达（前端「第 N 射」、Excel【浇注系统 N】），
+        # 不依赖 id ⇒ 必须给出确定的排序，否则「位置」无定义。
+        ordering = ['id']
 
 
 class Cavity(AbstractBaseModel):
@@ -189,6 +192,7 @@ class Cavity(AbstractBaseModel):
     class Meta:
         verbose_name = "型腔信息"
         verbose_name_plural = "型腔信息"
+        ordering = ['id']
 
 
 class Gate(AbstractBaseModel):
@@ -233,6 +237,7 @@ class Gate(AbstractBaseModel):
     class Meta:
         verbose_name = "浇口信息"
         verbose_name_plural = "浇口信息"
+        ordering = ['id']
 
 
 class CoolingSystem(AbstractBaseModel):

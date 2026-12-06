@@ -10,8 +10,15 @@ from utils.http import querydict_to_dict, parse_get_params, querydict_to_dict_wi
 from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT
 
 
-def validate_parameters(schema: Type[BaseModel]):
-    """参数验证装饰器 - Pydantic 版本。"""
+def validate_parameters(schema: Type[BaseModel], *, exclude_unset: bool = False):
+    """参数验证装饰器 - Pydantic 版本。
+
+    ``exclude_unset=True``：只保留客户端**显式提交**的字段（值可以是 ``None``），
+    用于「以传入为准」的写入语义 —— 客户端没传的字段保持原值不动，
+    显式传了 ``None`` 的字段被清空。
+
+    默认（``exclude_unset=False``）沿用历史行为：剔除值为 ``None`` 的字段。
+    """
     def decorator(func):
         def wrapper(*args, **kwargs):
             request = args[0]
@@ -53,8 +60,12 @@ def validate_parameters(schema: Type[BaseModel]):
             try:
                 # Pydantic v2 验证并返回字典
                 validated = schema.model_validate(body)
-                # 只排除 None 值，保留有默认值的字段
-                cleaned_data = validated.model_dump(exclude_none=True, by_alias=True)
+                if exclude_unset:
+                    # 只剔除「客户端没传的字段」，显式传的 None 保留下来表达「清空」
+                    cleaned_data = validated.model_dump(exclude_unset=True, by_alias=True)
+                else:
+                    # 只排除 None 值，保留有默认值的字段
+                    cleaned_data = validated.model_dump(exclude_none=True, by_alias=True)
             except ValidationError as e:
                 # 转换 Pydantic 错误格式为兼容格式
                 error_messages = {}

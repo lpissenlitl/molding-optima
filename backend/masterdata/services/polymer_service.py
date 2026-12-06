@@ -12,6 +12,7 @@
    - 删除入口：_delete_property(model_cls, polymer)
    - 创建时四张表统一创建（事务）
    - 更新时四张表统一按"是否提供"决定"创建/更新/删除"
+   - 唯一键：缩写 + 牌号（公司内唯一），在 service 层校验
 
 3. API 输出
    - 默认输出单对象形式的 rheology / pvt / mechanical / shrinkage
@@ -81,29 +82,76 @@ def _get_single_property(model_cls, polymer, raise_on_duplicate: bool = True):
     return qs.first()
 
 
+def _without_none(payload: dict) -> dict:
+    """剔除值为 ``None`` 的键（保留空 dict：它表达「删除该类参数」）。
+
+    新建场景用：未填写的字段不落库，让模型自带的默认值生效
+    （如 ``PolymerRheology.model_type`` 默认 ``cross_wlf``）。
+    """
+    return {key: value for key, value in payload.items() if value is not None}
+
+
+def _validate_unique_key(
+    company_id: int,
+    abbreviation,
+    grade,
+    exclude_id: int = None,
+) -> None:
+    """材料唯一键校验：缩写 + 牌号在公司内唯一。
+
+    MySQL 不支持 partial index，且 ``restore()`` 机制与数据库唯一约束冲突
+    （软删记录恢复后会撞约束），所以唯一性在 service 层校验 ——
+    与 ``Mold`` 的 ``mold_no`` 口径一致。
+
+    标识不完整（缺缩写或缺牌号）时不参与判定。
+    """
+    abbreviation = str(abbreviation or "").strip()
+    grade = str(grade or "").strip()
+    if not abbreviation or not grade:
+        return
+
+    queryset = Polymer.objects.filter(
+        company_id=company_id,
+        abbreviation=abbreviation,
+        grade=grade,
+    )
+    if exclude_id is not None:
+        queryset = queryset.exclude(id=exclude_id)
+    if queryset.exists():
+        raise BizException(
+            ERROR_ILLEGAL_ARGUMENT,
+            f"材料已存在：缩写 {abbreviation} / 牌号 {grade}（公司内唯一）",
+        )
+
+
 def _upsert_property(model_cls, polymer, data: dict):
     """业务唯一的参数同步入口：upsert 语义。
 
+    判定口径与模具的冷却 / 顶出系统（``mold_service._sync_one_to_one_system``）一致：
+
     - 已存在：更新字段
     - 不存在：创建记录
-    - 数据为空 dict：删除已有记录（视为"取消该类参数"）
+    - 空 dict / 整块无有效值：删除已有记录（视为"取消该类参数"）
+    - 字段值为 ``None``：清空该字段（**以传入为准**）
     """
     if data is None:
         return  # 调用方没有传该类参数，视为"不动"
 
-    data = {k: v for k, v in data.items() if v is not None}
+    allowed = model_cls.get_allowed_fields() - {"polymer", "polymer_id"}
+    payload = {key: value for key, value in data.items() if key in allowed}
+
     existing = _get_single_property(model_cls, polymer)
 
-    if not data:
-        # 调用方明确传了空 dict，删除已有记录
+    if not payload or not any(value not in (None, "") for value in payload.values()):
+        # 整块没有任何有效值 ⇒ 这个参数不存在，删掉库里已有的记录
         if existing is not None:
             existing.delete()
         return
 
     if existing is None:
-        model_cls.create_with_check(polymer=polymer, **data)
+        model_cls.create_with_check(polymer=polymer, **payload)
     else:
-        for field, value in data.items():
+        for field, value in payload.items():
             setattr(existing, field, value)
         existing.save()
 
@@ -121,7 +169,7 @@ def _sync_moldflow_properties(polymer: Polymer, kwargs: dict, is_create: bool = 
         if is_create:
             if not data:
                 continue
-            model_cls.create_with_check(polymer=polymer, **data)
+            model_cls.create_with_check(polymer=polymer, **_without_none(data))
         else:
             _upsert_property(model_cls, polymer, data)
 
@@ -166,9 +214,12 @@ def create_polymer(company_id: int, organization_id: int, **kwargs) -> dict:
 
     如果传入了 Moldflow 参数（rheology / pvt / mechanical / shrinkage），
     会在同一事务中统一创建。
+
+    唯一键（缩写 + 牌号）在公司内唯一，重复直接报错。
     """
     kwargs["company_id"] = company_id
     kwargs["organization_id"] = organization_id
+    _validate_unique_key(company_id, kwargs.get("abbreviation"), kwargs.get("grade"))
 
     with transaction.atomic():
         polymer = Polymer.create_with_check(**kwargs)
@@ -190,10 +241,24 @@ def update_polymer_info(company_id: int, polymer_id: int, **kwargs) -> dict:
     同步策略：
     - kwargs 中包含的 Moldflow key：根据其值（非空 dict=更新，空 dict=删除，None=不变）
     - kwargs 中未包含的 Moldflow key：保持不变
+
+    **以传入为准**：kwargs 中没传的字段保持原值不动；显式传 ``None`` 的字段被清空
+    （调用方用 ``validate_parameters(..., exclude_unset=True)`` 表达这个语义）。
     """
     polymer = Polymer.objects.filter(pk=polymer_id, company_id=company_id, is_deleted=False).first()
     if polymer is None:
         raise BizException(ERROR_DATA_NOT_FOUND, f"聚合物不存在: id={polymer_id}")
+
+    # 唯一键（缩写 + 牌号）改了才需要重新校验
+    new_abbreviation = kwargs.get("abbreviation", polymer.abbreviation)
+    new_grade = kwargs.get("grade", polymer.grade)
+    if (new_abbreviation, new_grade) != (polymer.abbreviation, polymer.grade):
+        _validate_unique_key(
+            company_id,
+            new_abbreviation,
+            new_grade,
+            exclude_id=polymer.id,
+        )
 
     with transaction.atomic():
         polymer.update_info(**kwargs)

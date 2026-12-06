@@ -82,9 +82,9 @@ class GatingSystemSchema(AbstractBaseSchema):
     sprue_bushing_material: Optional[str] = Field(None, description="主流道衬套材质")
     sprue_bushing_standard: Optional[str] = Field(None, description="主流道衬套标准")
     # --- 工艺相关参数 ---
-    estimated_shot_weight: Optional[float] = Field(None, description="注射重量 [g]")
-    estimated_runner_weight: Optional[float] = Field(None, description="流道重量 [g]")
-    projected_area: Optional[float] = Field(None, description="投影面积 [cm²]")
+    # 注射重量 / 流道重量 / 投影面积是后端计算产物，不接受入参：
+    # 由 masterdata.services.mold_service 在浇注系统落库后按参数自动补算
+    # （参数不全时保持空值）。
     # --- 型腔参数 ---
     cavities: Optional[List[CavitySchema]] = Field(None, description="型腔")
 
@@ -174,6 +174,8 @@ class MoldSchema(BaseSchema):
     runner_separation_distance: Optional[float] = Field(None, description="流道分离距离 [mm]")
     recommended_opening_stroke: Optional[float] = Field(None, description="所需开模行程 [mm]")
     min_clamping_force: Optional[float] = Field(None, description="最小锁模力 [Ton]")
+    # --- WBS ---
+    wbs: Optional[str] = Field(None, description="WBS")
     # --- 吊装结构 ---
     handling_type: Optional[str] = Field(None, description="吊装类型")
     handling_thread_size: Optional[str] = Field(None, description="吊装螺纹尺寸")

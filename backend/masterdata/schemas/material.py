@@ -1,8 +1,8 @@
 """材料相关 Schema 定义 - Pydantic 版本。
 
 """
-from typing import Optional, Dict, Any
-from pydantic import Field
+from typing import Optional, Dict, Any, List
+from pydantic import AliasChoices, Field
 
 from extensions.schemas import AbstractBaseSchema, BaseSchema, PaginationBaseSchema
 
@@ -12,7 +12,7 @@ class PolymerRheologySchema(AbstractBaseSchema):
     
     id: Optional[int] = Field(None, description="流变属性ID")
     # Cross-WLF 模型参数
-    model_type: str = Field(default="cross_wlf", description="粘度模型")
+    model_type: Optional[str] = Field(default="cross_wlf", description="粘度模型")
     cross_wlf_n: Optional[float] = Field(None, description="Cross-WLF n")
     cross_wlf_tau: Optional[float] = Field(None, description="Cross-WLF tau [Pa]")
     cross_wlf_d1: Optional[float] = Field(None, description="Cross-WLF D1 [Pa·s]")
@@ -131,7 +131,15 @@ class PolymerSchema(BaseSchema):
     drying_time_min: Optional[float] = Field(None, description="干燥时间下限 [min]")
     drying_time_max: Optional[float] = Field(None, description="干燥时间上限 [min]")
     # --- 填充物组成 ---
-    polymer_filler_compositions: Optional[Dict[str, Any]] = Field(None, description="填充物组成")
+    # 字段名与模型一致（``Polymer.polymer_filler_composition``）；同时兼容历史上的复数写法。
+    polymer_filler_composition: Optional[List[Dict[str, Any]]] = Field(
+        None,
+        description="填充物组成（[{filler_id, percentage, note}]）",
+        validation_alias=AliasChoices(
+            "polymer_filler_composition",
+            "polymer_filler_compositions",
+        ),
+    )
     # --- 嵌套属性 ---
     rheology: Optional[PolymerRheologySchema] = Field(None, description="流变属性")
     pvt: Optional[PolymerPVTSchema] = Field(None, description="PVT 属性")

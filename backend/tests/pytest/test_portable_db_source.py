@@ -26,6 +26,7 @@ r"""**可移植规则的数据库来源**（``library/repository.py`` 分流 + �
 import os
 
 import django
+import pytest
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', '_moldx.settings')
 django.setup()
@@ -184,6 +185,7 @@ def test_library_code_has_single_source():
     assert PORTABLE_LIBRARY_CODE == 'portable'
 
 
+@pytest.mark.django_db
 def test_export_skips_portable_library():
     """导出工具**跳过**可移植库 —— 文件侧的库档案是读取时合成的。
 
@@ -191,13 +193,36 @@ def test_export_skips_portable_library():
       ⇒ 导出时若不跳过，``libraries.json`` 会多一条 ``portable`` 档案，
       而文件来源读取时**还会合成一条** ⇒ 同码两条档案 ⇒ 同一批规则被拆进
       两个库档（去重前条数变多，溯源指向也乱）。
+
+    【为什么显式造库行】：本用例要验的是「导出时**跳过**的那一条」，
+      若库里压根没有 ``portable`` 行，断言会因「恰好没有」而成立 ⇒ 护栏变弱
+      ⇒ 必须先把可移植库**造出来**，再验它没进导出清单。
+      同时造一条普通库做正向对照 —— 否则「跳过逻辑把整批都跳掉」也会通过。
     """
     from process.algorithms.fuzzy.library.files import export as export_module
+    from process.models.rules import RuleLibrary
+
+    RuleLibrary.objects.create(
+        library_code=PORTABLE_LIBRARY_CODE,
+        library_name='可移植规则库（护栏造）',
+        library_type='fuzzy',
+        owner_type='system',
+        priority=110,
+    )
+    RuleLibrary.objects.create(
+        library_code='normal_library_for_guard',
+        library_name='普通规则库（护栏造）',
+        library_type='fuzzy',
+        owner_type='system',
+        priority=100,
+    )
 
     rows = export_module.export_libraries()
     codes = [row['library_code'] for row in rows]
     assert PORTABLE_LIBRARY_CODE not in codes, (
         '导出清单里出现了可移植规则库（会与读取时合成的档案撞车）')
+    assert 'normal_library_for_guard' in codes, (
+        '普通规则库没进导出清单 —— 跳过逻辑可能把整批库都跳掉了')
     # 导出源码里也必须真的跳过（不只是当前库里恰好没有）
     source = open(export_module.__file__, encoding='utf-8').read()
     assert 'PORTABLE_LIBRARY_CODE' in source, '导出侧未引用可移植库编码'

@@ -6,12 +6,19 @@ from extensions.exceptions import BizException, ERROR_REQUIRED_FIELD, ERROR_DATA
 
 
 def create_injection_machine(company_id: int, organization_id: int, **kwargs):
-    """创建注塑机。"""
+    """创建注塑机。
+
+    **最小结构**：射台是注塑机的内在结构，新建时至少要有一个。射台身份 = 射台编号
+    （必填），建不出空壳占位，所以缺射台时直接拒绝 —— 与模具「新建必带最小结构」
+    是同一条原则（模具的浇注系统身份 = 位置，能建空壳，那边是兜底而非拒绝）。
+    """
     device_no = kwargs.get("device_no")
     if not device_no:
         raise BizException(ERROR_REQUIRED_FIELD, "设备编号必须存在，且不能为空")
     if InjectionMoldingMachine.objects.filter(device_no=device_no, company_id=company_id).exists():
         raise BizException(ERROR_DATA_FOUND, f"设备编号 {device_no} 已存在，请勿重复添加！")
+    if not kwargs.get("injection_units"):
+        raise BizException(ERROR_REQUIRED_FIELD, "注塑机至少要有一个射台，请填写射台信息")
 
     with transaction.atomic():
         kwargs["company_id"] = company_id

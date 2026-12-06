@@ -9,6 +9,8 @@ MOLD_TYPE_CHOICES = [
 MOLD_CATEGORY_CHOICES = [
     ('automotive', '汽车'),
     ('home_appliance', '家电'),
+    ('white_goods', '白电'),
+    ('black_goods', '黑电'),
     ('medical', '医疗'),
     ('consumer_electronics', '消费电子'),
     ('packaging', '包装'),
@@ -91,10 +93,17 @@ MOLD_COOLING_FITTING_TYPE = [
     ('none', '无'),
 ]
 
+# --- 浇注系统 · 流道类型 code ---
+# 库里存 code、Excel 与前端展示中文标签；后端计算逻辑按 code 分支，
+# 因此把 code 提成常量，避免在计算逻辑里散落魔法字符串。
+RUNNER_TYPE_COLD = 'cold_runner'
+RUNNER_TYPE_HOT_TO_COLD = 'hot_to_cold'
+RUNNER_TYPE_HOT = 'hot_runner'
+
 GATING_SYSTEM_RUNNER_TYPE = [
-    ('cold_runner', '全冷流道'),
-    ('hot_to_cold', '热转冷'),
-    ('hot_runner', '全热流道'),
+    (RUNNER_TYPE_COLD, '全冷流道'),
+    (RUNNER_TYPE_HOT_TO_COLD, '热转冷'),
+    (RUNNER_TYPE_HOT, '全热流道'),
 ]
 
 HOT_RUNNER_SEQUENCING_CONTROL_METHOD = [
@@ -112,6 +121,7 @@ HOT_RUNNER_VALVE_DRIVE_TYPE = [
 GATE_SHAPE = [
     ('rectangular', '矩形截面'),
     ('circular', '圆形截面'),
+    ('trapezoid', '梯形'),
     ('annular', '环形'),
     ('diaphragm', '膜片'),
 ]
