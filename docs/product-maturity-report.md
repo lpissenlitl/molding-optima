@@ -1,10 +1,10 @@
 # molding-optima 产品成熟度评估报告
 
 > **文档性质**：产品成熟度体检报告（评估快照）—— 不是实时口径文档，不承载现行业务规则。
-> **评估基线**：已提交 `main` 分支 `7a76e17`（2026-12-06，本轮 5 个 commit：RBAC → Excel 导入 → CI 闸门 → 前端 → 本文档）。**工作区已清空** —— 本报告此前标注的「工作区未提交」内容（Excel 导入链路、CI 闸门、RBAC 批次 1/2a/2b）**现已全部入库**，「尚未入库、随时可能丢失」的提示已解除。
+> **评估基线**：已提交 `main` 分支 `f28e8de`（2026-12-06）。本轮增量：**① 挖掘有效性进推理排序（Q11，已落地并入库）**；**② 远端 CI 移除、闸门降级为本地脚本**（含 `ci_settings.py` 一并删除）。此前标注的「工作区未提交」内容（Excel 导入链路、闸门、RBAC 批次 1/2a/2b）**早已全部入库**，「尚未入库、随时可能丢失」的提示已解除。
 > **评估方法**：静态代码/配置/文档核对 + 目录级资产盘点。**未执行压测、未做浏览器实测、未做渗透测试**（局限见 §七）。
 > **结论口径**：本报告只陈述「代码与配置里有什么 / 没有什么」。凡涉及取舍与排期的条目均为**建议**，**未经拍板**，不得据此直接实施。
-> **最近一次回写**：2026-12-04 → 2026-12-06（两轮）。变化集中在 P0-1（闸门部分）、P0-4（清单与机制已完备，接线经决策暂缓）、P1-5（导入）；P1-1 因导入链路落地而**新增审计需求**；其余条目状态未变。
+> **最近一次回写**：2026-12-04 → 2026-12-06（**三轮**）。第一轮：P0-3 租户隔离三轮加固 + P0-4 清单与机制完备（接线经决策暂缓）。第二轮：P0-1 闸门、P1-5 导入；P1-1 因导入链路落地而**新增审计需求**。第三轮：**P2-4 挖掘有效性进推理（Q11）已落地** + **P0-1 闸门外壳移除（降级为本地脚本）**；其余条目状态未变。
 
 ---
 
@@ -19,7 +19,7 @@
 | 纳入 | 不纳入 |
 |---|---|
 | 产品功能闭环完整性 | 算法数值的业务正确性（已有大量护栏测试覆盖，不重复评价） |
-| 工程质量（测试 / CI / CD / 依赖 / 规范） | UI 视觉与交互美学（未做浏览器实测） |
+| 工程质量（测试 / 闸门 / 部署 / 依赖 / 规范） | UI 视觉与交互美学（未做浏览器实测） |
 | 安全基线（密钥 / 凭据 / 跨租户 / 权限） | 上游 `molding-expert` 的实现质量（独立共存，非本仓责任） |
 | 多租户与 RBAC 落地程度 | 硬件/注塑机接入（明确非目标） |
 | 可观测性与运维就绪度 | 商业化定价与合同（业务决策，非工程缺口） |
@@ -61,6 +61,7 @@
 | 工艺移植（换机台换算 + 守卫） | ✅ 已落地 | `services/parameter_transplant.py`（1034 行）、`frontend/src/views/process/transplant/` |
 | 规则库（平台公共库 + 租户私库 + 可移植） | ✅ 已落地 | `algorithms/fuzzy/library/`、`services/rule.py`、`services/rule_promotion.py` |
 | 规则挖掘闭环（采集 → 挖掘 → 候选 → 审核 → 生效） | ✅ 已落地 | `algorithms/mining/`（Apriori 内核 466 行）、`services/mining*.py`、`views/mining.py`、`frontend/src/views/process/mining/` |
+| **挖掘产出的有效性进推理**（排序 + 加权） | ✅ **已落地**（2026-12-06，Q11 方案 C） | `fuzzy_core/profiles.py`（`RuleProfile.effectiveness`）、`library/semantics.py`（`resolve_effectiveness` / `mining_confidence_sort_key`）、`fuzzy_core/models/nets.py`（乘数 `μ × specificity × effectiveness × β`）—— 挖掘规则按实测 `confidence` 在同 `priority` 内降序并参与聚合加权；口径见 [mining.md](mining.md) §3.4 |
 | 数据导出（Excel） | ✅ 已落地 | `backend/reporting/`、`reporting/services/list_export_service.py`；masterdata 各实体另带自己的导出端点（`backend/masterdata/urls.py`） |
 | 数据导入（Excel） | ✅ **已落地（主数据 4 类）** | `backend/masterdata/services/excel/`（宽表引擎 + 各实体 spec/service）、`backend/masterdata/urls.py`（导入/导出端点 20 个）；覆盖模具（块状 + 宽表两种形态）、材料、填充物、注塑机 |
 | 站内通知 / 待办 / 邮件 | ❌ **缺失** | 无消息中心、无通知模型与接口 |
@@ -71,9 +72,10 @@
 这些是**已经具备**的成熟度资产，不在缺口清单内：
 
 - **架构决策有台账**：`architecture.md` 含 ADR-001 ~ ADR-007，每条记录背景 / 决策 / 取舍 / 代价 / 不做的事；
-- **文档治理有口径**：`docs/README.md` 确立「每模块一份实时文档 + 过时文档归档」，`docs/archive/` 存 17 份历史稿；
+- **文档治理有口径**：`docs/README.md` 确立「每模块一份实时文档 + 过时文档归档」，`docs/archive/` 存 19 份历史稿（另 1 份索引 README）；
 - **算法分层有红线**：L1 推理 / L2 裁决 / L3 落地 / L4 校验 的边界写在 `process/services/optimize_chain/__init__.py`，并明确「L2–L4 不是算法、不得被算法包反向依赖」；
-- **算法侧回归网不薄**：`backend/tests/pytest/` 64 个测试文件 + `algorithms/expert/tests/` 10 个 smoke 脚本 + `tests/guards/` 7 个护栏脚本，覆盖口径一致性、越限守卫、移植换算、轮次回执、零落地拦截等；
+- **算法侧回归网不薄**：`backend/tests/pytest/` 64 个测试文件 + `backend/process/` 下 6 个内核 / 转换层测试文件 + `algorithms/expert/tests/` 10 个 smoke 脚本 + `tests/guards/` 7 个护栏脚本，覆盖口径一致性、越限守卫、移植换算、轮次回执、零落地拦截等；
+- **推理口径有黄金回归锁**：`backend/tests/fuzzy_kernel/_snapshot_core.py` + `_golden_M1.json` —— 把模糊推理的激活度 / 权重口径钉成基线（含「`priority` 不再当权重乘数」「有效性参与加权」两个探针）⇒ 推理乘数口径一改即红；数值 repr 已做 numpy 版本归一，跨依赖版本不漂移；
 - **闸门能力保留、外壳已去掉**（2026-12-06 决策）：原 `.github/workflows/` 两套 workflow 只在 `pull_request` / `workflow_dispatch` 触发 ⇒ 当前工作方式（不推 PR）下**永不执行**，留着只制造「CI 绿的 = 验过了」的错觉 ⇒ **已删除**；检查项原样搬成本地闸门脚本 —— 后端 `backend/tests/run_gates.py`（`manage.py check` → `makemigrations --check` 迁移漂移闸门 → `pytest tests process -q` → 7 个护栏脚本退出码）、前端 `frontend/scripts/run_gates.mjs`（lint → build 含类型检查）；**代价是闸门靠人触发**；
 - **依赖管理规范**：`pip-tools` 双文件（`requirements.in` + lock `requirements.txt`）；
 - **多租户基础字段齐备**：业务模型继承 `BusinessBaseModel`（company + organization），`SoftDeleteManager` 提供软删与恢复；
@@ -90,14 +92,14 @@
 | 维度 | 评级 | 判定摘要 |
 |---|---|---|
 | 产品功能闭环 | **4.0** | 主链路闭环完整（设参→调机→归档→移植→规则挖掘审核）+ 主数据 Excel 导入闭环已落地；仍缺站内通知、报表深化、用户侧文档 |
-| 算法资产与知识沉淀 | **3.5** | 规则库分层 + 可移植 + 版本血缘 + 挖掘审核闭环齐备；LLM 占位、挖掘算法未接入 Registry、置信度/lift 未进推理 |
+| 算法资产与知识沉淀 | **3.5** | 规则库分层 + 可移植 + 版本血缘 + 挖掘审核闭环齐备；**挖掘置信度已进推理排序与加权（Q11 已落地）**；LLM 占位、挖掘算法未接入 Registry、`lift` / `support` 仍未用上 |
 | 工程质量与交付 | **2.5** | 算法侧护栏强，双端闸门已落地为**本地脚本**（远端自动化按决策移除）；但无容器化与部署资产、前端零自动化测试、闸门**靠人触发** |
 | 安全基线 | **1.5** | 硬编码密钥 + `DEBUG=True` + CORS 全开 + 密码策略关闭；跨租户读写越权路径已在本轮修复并配护栏，但 P0-2 的生产配置基线整体未动 |
 | 多租户与权限（RBAC） | **2.0** | 租户字段与超管接管机制齐备、跨租户越权路径已修复；权限体系**已备齐**（99 条码 + 迁移脚本 + 23 例护栏 + 前端按钮级生效），但**接口级未接线**（经决策暂缓）、后端不拦截 ⇒ 风险未实质下降，评级不变 |
 | 可观测性与运维 | **1.5** | 有文件日志与降级专档；无请求链路日志、无指标与告警、health 不探活 DB、无备份恢复方案 |
 | 体验与交付物 | **2.0** | 组件库与样式体系统一；缺新手引导、错误边界、API 契约文档、用户手册 |
 | 商业化就绪度 | **1.5** | 多租户与接管机制具备基础；无 license、订阅、配额、数据隔离 SLA |
-| **综合** | **≈ 2.3** | **内部试用级 / 工程化演示级**，未达「可交付客户的生产级产品」（主数据导入已显著改善，工程化底座仍未闭合） |
+| **综合** | **≈ 2.3** | **内部试用级 / 工程化演示级**，未达「可交付客户的生产级产品」（主数据导入与算法侧有效性已显著改善；工程化底座仍未闭合，且闸门改为人触发后**自动化保障能力实际为零**） |
 
 **一句话结论**：**算法与业务闭环已经做得很扎实，短板几乎全部集中在「工程化、运维、安全」这三条传统软件工程线上。**
 当前形态适合「内部试用 + 算法验证」，不适合「交付客户 + 长期运维 + 多租户商业化」。
@@ -268,9 +270,9 @@
 | P2-1 | **LLM 推理为纯占位**：`is_available()` 恒返回 `False`，`recommend()` 返回空列表，`_retrieve_similar_cases` / `_build_prompt` / `_parse_llm_response` 全是 `TODO` 空壳 | `backend/process/algorithms/llm/llm_algorithm.py:41-86` | 要么本期接真实 RAG（检索历史调参案例 + LLM 推理），要么**从架构文档中移除该引擎**避免「注册了但永远跳过」的僵尸分支 |
 | P2-2 | **挖掘算法未接入 Registry**：`algorithms/__init__.py` 里对 mining 的 import 被注释（`# from .mining import rule_miner`），走独立编排 | `backend/process/algorithms/__init__.py:69` | 明确「挖掘属独立编排、刻意不入 Registry」的定位并写进文档；否则与「所有算法走 Registry」的表述冲突 |
 | P2-3 | **架构文档与代码状态漂移**：`architecture.md` §3.6 记「规则挖掘 = 占位、方法体未实现、无编排入口」，但代码里 Apriori 内核 466 行、service 三件套 1453 行、审核台前后端俱全、闭环命令齐备 | `architecture.md:226` vs `backend/process/algorithms/mining/core.py`、`backend/process/services/mining*.py` | **更新 §3.6 状态表** —— 文档漂移会让后续接手者误判进度 |
-| P2-4 | **挖掘指标未进推理**：Apriori 的 `lift` / `support` / `confidence` 不参与建议排序，`priority` 写死 1 且一词两用（排序键 + 权重乘数） | `docs/open-questions.md` Q11 已登记 | 按 Q11 拍板后落地；这是「挖掘出来的规则到底有多大用」的关键缺口 |
+| P2-4 | ~~**挖掘指标未进推理**~~ —— ✅ **已修复**（2026-12-06，Q11 方案 C）：`confidence` 已进排序（同 `priority` 内降序）与聚合加权（乘数 `μ × specificity × effectiveness × β`）；`priority` 回归「纯排序键」，一字两用问题消除 | `docs/archive/q11-mining-effectiveness-plan.md`、`docs/mining.md` §3.4、`docs/open-questions.md` Q11 | **剩余**：Apriori 的 `lift` / `support` 仍未映射到有效性度量（Q11 决策 D2 选① —— `lift` 不在 `RuleMethod` 里，用它须先加字段与迁移）；挖掘产物质量度量（置信度分布 / 命中率）尚无指标面板 |
 | P2-5 | **API 契约无机器可读载体**：全仓无 OpenAPI / Swagger；接口契约只散落在 `docs/optimize.md` 等 Markdown | 全仓检索 `swagger`/`openapi`/`rest_framework` 零命中 | 用 `drf-spectacular` 或手写 OpenAPI YAML 导出，避免文档与实现漂移 |
-| P2-6 | **工程卫生（两项已修复）**：`.gitignore` 里 `*/migrations/0*.py` 规则**已移除**（改为「迁移必须入库」的注释说明，并有闸门的 `makemigrations --check` 兜底）；`process/engines/` 空目录占位**已删**（无代码引用）；原 `_dev_refs/` 临时脚本目录已不存在（现存 `backend/process/references/` 是 6 份**正式**方法论 md，不是临时脚本）—— 前两项为**工作区未提交** | `.gitignore:36-39`、`backend/process/engines/`（已不存在）、`backend/process/references/`（6 份 md） | 把 `backend/process/references/` 纳入 `docs/README.md` 的文档索引（避免与「参考代码快照」混淆） |
+| P2-6 | **工程卫生（两项已修复）**：`.gitignore` 里 `*/migrations/0*.py` 规则**已移除**（改为「迁移必须入库」的注释说明，并有闸门的 `makemigrations --check` 兜底）；`process/engines/` 空目录占位**已删**（无代码引用）；原 `_dev_refs/` 临时脚本目录已不存在（现存 `backend/process/references/` 是 6 份**正式**方法论 md，不是临时脚本）—— 前两项**已入库** | `.gitignore:36-39`、`backend/process/engines/`（已不存在）、`backend/process/references/`（6 份 md） | 把 `backend/process/references/` 纳入 `docs/README.md` 的文档索引（避免与「参考代码快照」混淆） |
 | P2-7 | **i18n / 时区 / 可访问性**：`USE_I18N=False`、`USE_TZ=False`（业务时间依赖 naive datetime）；前端无错误边界（无 `onErrorCaptured`）、仅 zh-CN 单语 | `backend/_moldx/settings.py:112,116`；`frontend/src/` 无 `onErrorCaptured` | 视客户结构决定是否多语；至少补前端全局错误边界与 `USE_TZ` 迁移评估 |
 | P2-8 | **性能与容量无基线**：算法引擎单文件 2577 行、`fuzzy/engine.py` 1593 行、`consistent_params.py` 1267 行；无压测基准、无慢查询索引评审、无缓存 | `backend/process/algorithms/expert/algorithm_engine.py` 等 | 上生产前做一次压测基线（初始化 / 优化 / 列表 / 导出四条主路径），并按结果做索引与缓存优化 |
 
@@ -306,7 +308,7 @@
 
 ### 阶段三 · 产品深化（建议持续）
 
-- 规则挖掘指标进推理排序（P2-4）、挖掘产物质量度量；
+- ~~规则挖掘指标进推理排序（P2-4）~~ —— ✅ **已完成**（2026-12-06，Q11 方案 C：`confidence` 进排序与加权）；剩余：挖掘产物质量度量（`lift` / `support` 映射、置信度分布与命中率面板）；
 - LLM 引擎接真实 RAG，或从引擎池退役（P2-1）；
 - 案例库 / 知识沉淀检索、调机思维链的产品化表达（见 `docs/open-questions.md` §调机思维链 T1/T6/T7）；
 - 多语 / 时区 / 可访问性（P2-7）；
@@ -357,8 +359,9 @@
 - **未做压测**：并发下的初始化 / 优化 / 导出耗时未知；
 - **未做渗透测试**：P0-3 / P0-4 为代码走查结论，实际攻击面可能更宽；
 - **已补跑测试套件**：本轮（P0-3 加固，含第二轮 identity 域 / 射台 / 血缘补记、第三轮 filecenter 文件域补记）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0（其中租户隔离护栏 10 组用例，另做过两次反向验证：临时还原旧逻辑后护栏如期报错，确认非假绿）。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；文件域落地改造后最新实跑全量 `pytest` —— **541 passed / 2 skipped**（新增归属枚举对齐、归档空间、HTTP 边界等护栏）；**2026-12-06 最新实跑 `pytest tests process -q` —— 919 passed / 2 skipped**（新增 Excel 导入链路、RBAC 机制、跨端词表对齐、模糊推理转换层口径一致性等测试），7 个护栏脚本仍全 0；
+- **Q11 改动的验证证据（2026-12-06）**：改动前后**激活度对比** + 黄金快照逐条比对 —— 差异**全部归因**（18 条 1 ulp 末位差异来自乘数个数变化，72 条 repr 差异来自 numpy 2.x 的标量表示，**均非逻辑漂移**）；新增两个探针把「`priority` 不是乘数」「有效性参与加权」钉进黄金回归锁（用旧内核副本对照验证：priority 5:1 → 1:1）；护栏回归 **5 PASS / 2 FAIL，与基线完全一致**（两项失败均为本地库数据不完整，且异常发生在**调用推理网之前**）；
 - **闸门的覆盖边界（2026-12-06 更新）**：闸门已从远端 workflow 降级为**本地脚本**（`backend/tests/run_gates.py`），pytest 步骤为 `pytest tests process -q` ⇒ **已覆盖** `backend/process/algorithms/fuzzy/` 下的 6 个测试文件（`fuzzy_core/tests/` 3 + `library/tests/` 2 + `library/files/tests/` 1）—— 覆盖缺口已补；**代价**是闸门靠人触发；
-- **入库状态（2026-12-06 更新）**：本报告引用的**导入链路、CI 闸门、RBAC 批次 1/2a/2b** 原为**工作区未提交**状态（52 个已跟踪文件改动 + 30 个新增文件）⇒ **本轮已拆分为 5 个 commit 全部入库**（RBAC → Excel 导入 → CI 闸门 → 前端 → 文档），工作区丢失风险已解除；
+- **入库状态（2026-12-06 更新）**：本报告引用的**导入链路、闸门、RBAC 批次 1/2a/2b** 原为**工作区未提交**状态（52 个已跟踪文件改动 + 30 个新增文件）⇒ **已拆分为 5 个 commit 全部入库**（RBAC → Excel 导入 → 闸门 → 前端 → 文档），工作区丢失风险已解除；其后又入库 **Q11 落地**（3 个 commit）与 **CI 降级**（2 个 commit），工作区保持干净；
 - **横向排查的边界**：本轮「按 id 取数」排查覆盖 service 层与 view 层的调用点；`condition.get_condition_with_history` / `update_condition_info` 为**全仓无调用的死代码**，未纳入改动（前者无租户过滤）—— 属历史遗留死路径，不影响当前运行，但不在「无剩余漏点」的保证范围内；
 - **未评估算法数值正确性**：仅评估「是否可交付、可运维」，不评估「算得准不准」；
 - **未评估上游 `molding-expert`**：仅在「数据契约一致性」层面提及。
@@ -382,6 +385,8 @@
 | 业务接口仅登录校验 | `backend/process/views/processes.py`、`backend/process/views/rules.py`、`backend/process/views/mining.py` |
 | 算法分层红线 | `backend/process/services/optimize_chain/__init__.py` |
 | 规则挖掘闭环 | `backend/process/algorithms/mining/core.py`、`backend/process/services/mining.py`、`mining_landing.py`、`mining_review.py`、`backend/process/views/mining.py` |
+| 挖掘有效性进推理（Q11） | `backend/process/algorithms/fuzzy/fuzzy_core/profiles.py`（`RuleProfile.effectiveness`）、`library/semantics.py`（`resolve_effectiveness` / `mining_confidence_sort_key`）、`library/adapters.py`、`fuzzy_core/models/nets.py`（聚合乘数）、`docs/mining.md` §3.4 |
+| 推理口径黄金回归锁 | `backend/tests/fuzzy_kernel/_snapshot_core.py`、`backend/tests/fuzzy_kernel/_golden_M1.json` |
 | LLM 占位 | `backend/process/algorithms/llm/llm_algorithm.py:41-86` |
 | 挖掘未入 Registry | `backend/process/algorithms/__init__.py:59-69` |
 | 导出能力 | `backend/reporting/urls.py`、`backend/reporting/services/list_export_service.py`、`process_export_service.py` |
@@ -391,7 +396,7 @@
 | CI 残留（已清理） | `frontend/.circleci/config.yml` —— **已删除**（已入库） |
 | 远端 CI 附属配置（已删除） | `backend/_moldx/ci_settings.py` —— 随远端 CI 一并删除（曾含明文库凭据默认值，先改为必填环境变量、后删除） |
 | 前端无测试框架 | `frontend/package.json`（devDependencies） |
-| 测试资产规模 | `backend/tests/pytest/`（64 文件）、`backend/process/algorithms/expert/tests/`（10 脚本）、`backend/tests/guards/`（7 脚本） |
+| 测试资产规模 | `backend/tests/pytest/`（64 文件）、`backend/process/algorithms/fuzzy/`（6 文件：内核 3 + 转换层 2 + 文件源 1）、`backend/process/algorithms/expert/tests/`（10 脚本）、`backend/tests/guards/`（7 脚本） |
 | Excel 导入框架（宽表引擎 + 各实体 spec/service） | `backend/masterdata/services/excel/`（`batch_excel_engine.py` + 模具 / 材料 / 填充物 / 注塑机四套 spec & service + `unique_key.py`）、`backend/masterdata/urls.py:14-49` |
 | Excel 导入前端入口 | `frontend/src/components/ExcelImportDialog.vue`、`frontend/src/views/{mold,polymer,filler,injection}/components/*ImportDialog.vue` |
 | RBAC（机制 / 99 条权限码 / 迁移 / 接线方案） | `backend/identity/decorators.py`、`backend/identity/models/user.py:138`、`backend/_moldx/settings.py:164`、`backend/identity/const.py`、`backend/bootstrap/management/commands/migrate_permission_codes.py`、`docs/rbac-permission-draft.md`（§6.2~§6.4 实施记录） |
@@ -400,6 +405,7 @@
 ---
 
 *报告生成：2026-12-04 · 基线 `382a8ea` · P0-3 加固实施至 `2cf6775`*
-*最近回写：2026-12-06 · 已提交基线 `7a76e17` 起共 5 个 commit（RBAC / Excel 导入 / CI 闸门 / 前端 / 本文档）· 工作区已清空*
-*再回写：2026-12-06 · 远端 CI 按决策移除，闸门降级为本地脚本（`backend/tests/run_gates.py` + `frontend/scripts/run_gates.mjs`）；`backend/_moldx/ci_settings.py` 一并删除*
+*回写 1（2026-12-06）：已提交基线 `7a76e17` 起共 5 个 commit（RBAC / Excel 导入 / 闸门 / 前端 / 本文档）· 工作区已清空*
+*回写 2（2026-12-06）：远端 CI 按决策移除，闸门降级为本地脚本（`backend/tests/run_gates.py` + `frontend/scripts/run_gates.mjs`）；`backend/_moldx/ci_settings.py` 一并删除*
+*回写 3（2026-12-06）：**P2-4 挖掘有效性进推理（Q11 方案 C）落地并入库**；测试资产规模与推理口径回归锁资产同步更新；基线推进至 `f28e8de`*
 *本文所有结论均基于上述可核对位置；口径变化后请同步更新对应位置。*

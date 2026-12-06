@@ -178,17 +178,20 @@ L3（及 L2 / L4 / 底座 `anchors` / 配套 `defect_selection`）属**优化链
 - **影响面**：现状跨档规则 raw=0.135335 仍被放行 ⇒ 低档 / 中档规则会混入输出。
 - **关联代码**：`backend/process/algorithms/fuzzy/fuzzy_core/models/nets.py`（缺陷维 τ 判定）、`algorithms/fuzzy/library/` 规则组装层
 
-#### Q11 · 挖掘置信度 / `lift` 未进推理（参数优先级机制）
+#### Q11 · 挖掘置信度 / `lift` 未进推理（参数优先级机制）—— ✅ **已拍板并落地**（2026-12-06，方案 C）
 
 - **问题**：「哪个参数调整更有效」的数据化表达（Apriori `lift`）要不要进推理排序？
   现状三个断点 —— `priority` 落地写死 1；引擎不读 `RuleMethod.confidence`；`priority` 一字两用（排序键 + 权重乘数）。
 - **配套四问**：
-  1. `priority` 的「排序」与「权重」怎么拆（新增字段 vs 引擎侧二级排序键）？
-  2. 存量人工规则要不要补「有效性」标注（人工填 / 统计填 / 留空）？
-  3. `iteration`（轮次）要不要进 Apriori 的关联维度？
-  4. `lift` / `support` 怎么映射到有效性度量（`lift` 无限界需归一化）？
-- **影响面**：挖掘出的有效性在推理侧完全不可见。
+  1. `priority` 的「排序」与「权重」怎么拆（新增字段 vs 引擎侧二级排序键）？ → **已定**：引擎侧新增 `effectiveness` 字段，`priority` 回归**纯排序键**
+  2. 存量人工规则要不要补「有效性」标注（人工填 / 统计填 / 留空）？ → **已定**：不补，按 `source` 判定中性（`effectiveness = 1.0`）
+  3. `iteration`（轮次）要不要进 Apriori 的关联维度？ → **已定**：不进（另批，与本项正交）
+  4. `lift` / `support` 怎么映射到有效性度量（`lift` 无限界需归一化）？ → **已定**：**暂不用**（`lift` 不在 `RuleMethod` 里，用它须先加字段与迁移）⇒ 本次只做 `confidence`
+- **落地方案（方案 C）**：聚合乘数 `μ × priority × specificity × β` → **`μ × specificity × effectiveness × β`**；挖掘规则按实测 `confidence` 在同 `priority` 内降序并参与加权。
+- **影响面**：~~挖掘出的有效性在推理侧完全不可见~~ → **已消除**（挖掘有效性现可见，且参与排序与加权）。
+- **现行口径**：`docs/mining.md` §3.4（唯一展开处）。
 - **关联代码**：`backend/process/services/mining_landing.py`、`algorithms/fuzzy/library/adapters.py`、`fuzzy_core/models/nets.py`
+- **过程与验证记录**：`docs/archive/q11-mining-effectiveness-plan.md`（含决策表、方案对比、实施清单与前后激活度对比）
 
 #### Q12 · 合格态经济性调机的口径（**部分已定**，2026-11-24 新增 / 2026-11-25 更新）
 

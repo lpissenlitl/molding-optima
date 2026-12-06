@@ -163,6 +163,35 @@ def _scope(queryset, company_id, is_superuser):
 **推理层 `process_parameter` 键是算法名**：实测 `{'IP0': 50}` 命中挖掘规则；
 `{'inj_pres_1': 50}` 不命中 ⇒ 推理层口径与挖掘规则口径**一致**，无需二次转换。
 
+### 3.4 挖掘有效性进推理（排序 + 加权）
+
+> **2026-12-06 已落地**（Q11 方案 C）。过程稿见 [archive/q11-mining-effectiveness-plan.md](archive/q11-mining-effectiveness-plan.md)。
+
+**两个语义被拆开**（此前 `priority` 一字两用）：
+
+| 字段 | 语义 | 作用位置 |
+|---|---|---|
+| `priority` | **人为设定的先后** | 纯排序键（**不再当权重乘数**） |
+| `effectiveness` | **这条经验有多可信** | 聚合乘数 + 同 `priority` 内的二级排序键 |
+
+**聚合乘数**：`μ × specificity × effectiveness × β`
+（原为 `μ × priority × specificity × β`）
+
+**有效性取值**（`library/semantics.py::resolve_effectiveness`）：
+
+- 挖掘规则（`source == 'rule_miner'`）⇒ 取**实测** `confidence`（无实测指标时按中性 `1.0`）；
+- 其余来源（人工规则、文件来源）⇒ **恒为 `1.0`（中性）**。
+
+【注意】**人工规则不补「有效性」标注** —— 人工规则的 ORM `confidence` 默认值就是 `1.0`，
+与实测值**不可区分** ⇒ 只能按 `source` 判，不能按「confidence 是否等于 1」判。
+
+**二级排序键**（`library/semantics.py::mining_confidence_sort_key`）：
+同一 `priority` 内，挖掘规则按实测置信度**降序**排在人工规则之前；
+人工规则之间保持原有相对顺序（`sort` 的稳定性保证）。
+
+**尚未纳入**：Apriori 的 `lift` / `support` —— `lift` 不在 `RuleMethod` 里，
+要用它须先加字段与迁移（Q11 决策 D2 选①，本次只做 `confidence`）。
+
 ---
 
 ## 四、样本触发时机
@@ -424,6 +453,8 @@ python manage.py mine_rules_scheduled --dry-run            # 只判定不挖
 | 候选规则模型 | `backend/process/models/mining.py` |
 | 库档案契约 / 索引 | `backend/process/algorithms/fuzzy/library/contracts.py` / `rules.py` |
 | 库档案转换（ORM 与文件两侧） | `backend/process/algorithms/fuzzy/library/adapters.py` |
+| 有效性口径（§3.4） | `backend/process/algorithms/fuzzy/library/semantics.py`（`resolve_effectiveness` / `mining_confidence_sort_key`） |
+| 聚合乘数（内核） | `backend/process/algorithms/fuzzy/fuzzy_core/models/nets.py`、`fuzzy_core/profiles.py`（`RuleProfile.effectiveness`） |
 | 选库（算法侧） | `backend/process/algorithms/fuzzy/library/assembly.py` |
 | 可见性判据（唯一定义处） | `backend/process/services/parameter_optimize.py` |
 | 专家规则加载与合并 | `backend/process/algorithms/expert/rule_matcher.py` |
