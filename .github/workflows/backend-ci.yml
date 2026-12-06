@@ -57,7 +57,10 @@ jobs:
       CI_DB_NAME: molding_optima_ci
       CI_DB_USER: root
       CI_DB_PASSWORD: root
-      CI_STORE_PATH: ${{ runner.temp }}/molding_optima_ci
+      # 【文件存储根目录】
+      # 不在这里指定：`env:` 的值不做 shell 展开（写 $RUNNER_TEMP 会字面传给 Python），
+      # 而 `runner` context 又不能在 workflow 级 env: 里用（写了会让整个 workflow 解析失败）。
+      # 由 ci_settings.py 自己兜底 —— 系统临时目录 + 子目录，Linux runner 上即可写。
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONPATH: ${{ github.workspace }}/backend
 
