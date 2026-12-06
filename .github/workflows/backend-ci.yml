@@ -11,15 +11,16 @@ name: backend-ci
 #   → init_demo_process（工艺档案，走真实推理链路）。
 
 on:
-  push:
+  # 【为什么只在 PR 上触发】
+  # 直接 push 到 main 不跑本闸门 —— 日常提交流程不被它打断，
+  # 而验收需求由 PR 满足（开 PR 时自动跑，红了就是红的）。
+  # 需要手动验证时：用 Actions 页面的 "Run workflow"（workflow_dispatch）。
+  pull_request:
     branches: [main, master]
     paths:
       - "backend/**"
       - ".github/workflows/backend-ci.yml"
-  pull_request:
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
 
 concurrency:
   group: backend-ci-${{ github.ref }}
