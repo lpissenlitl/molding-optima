@@ -63,6 +63,11 @@ export interface FormItem {
    * - 设计原则：硬编码分类应显式设 false，避免误创建无意义的数据
    */
   allowCreate?: boolean
+  /**
+   * select 是否多选（默认 false）
+   * - true: v-model 必须是数组（如特殊加工 multi-select）；字段默认值需初始化为 []
+   */
+  multiple?: boolean
   rows?: number
   default?: any
   unit?: string

@@ -1,4 +1,6 @@
 // 浇口信息
+import { resolveOptionValue, type OptionItem } from '@/utils/array-utils'
+
 export const gateForm = {
   gate_shape: null,
   gate_type: null,
@@ -39,7 +41,7 @@ export const cavityForm = {
 export const gatingSystemForm = {
   id: null,
   // --- 流道类型 ---
-  runner_type: "热流道",
+  runner_type: "hot_runner",
   total_product_weight: null,
   // --- 热流道系统（热流道 & 热转冷） ---
   hot_runner_supplier: null,
@@ -59,10 +61,6 @@ export const gatingSystemForm = {
   sprue_bushing_angle: null,
   sprue_bushing_material: null,
   sprue_bushing_standard: null,
-  // --- 工艺相关参数 ---
-  estimated_shot_weight: null,
-  estimated_runner_weight: null,
-  projected_area: null,
   // --- 型腔 ---
   cavities: [structuredClone(cavityForm)]
 }
@@ -112,7 +110,7 @@ export const moldInfoForm = {
   id: null,
   project_id: null,
   // --- 状态信息 ---
-  status: "active",
+  status: null,
   // --- 基本信息 ---
   mold_no: null,
   mold_name: null,
@@ -125,9 +123,11 @@ export const moldInfoForm = {
   target_cycle_time: null,
   recommended_tonnage: null,
   total_injection_weight: null,
-  // --- 辅助装置 ---
+  // --- 动作机构与特殊加工 ---
   mechanism: null,
-  special_processes: null,
+  special_processes: [],
+  // --- WBS ---
+  wbs: null,
   // --- 产品分类 ---
   product_category: null,
   product_subcategory: null,  
@@ -174,8 +174,8 @@ export const moldInfoForm = {
 
 // 模具类型
 export const moldTypeOptions = [
-  { label: "注塑模具", value: "注塑模具" }, // en: injection
-  { label: "冲压模具", value: "冲压模具" }, // en: stamping
+  { label: "注塑模具", value: "injection" },
+  { label: "冲压模具", value: "stamping" },
   // 暂未启用的模具类型（预留）
   // 压铸模具(die_casting) / 吹塑模具(blow_molding) / 挤出模具(extrusion) / 压缩成型模具(compression) / 传递模(transfer) / 滚塑模具(rotational) / 热成型模具(thermoforming) / 发泡模具(foam) / 硅胶模具(silicone) / 其他(others)
 
@@ -183,32 +183,32 @@ export const moldTypeOptions = [
 
 // 模具类别
 export const moldCategoryOptions = [
-  { label: "汽车", value: "汽车" }, // en: automotive
-  { label: "家电", value: "家电" }, // en: home_appliance
-  { label: "黑电", value: "黑电" }, // en: white_goods
-  { label: "白电", value: "白电" }, // en: brown_goods
-  { label: "医疗", value: "医疗" }, // en: medical
-  { label: "消费电子", value: "消费电子" }, // en: consumer_electronics
-  { label: "包装", value: "包装" }, // en: packaging
-  { label: "工业零部件", value: "工业零部件" }, // en: industrial_component
-  { label: "连接器/接插件", value: "连接器/接插件" }, // en: connector
-  { label: "光学镜片", value: "光学镜片" }, // en: optical_lens
-  { label: "日用品", value: "日用品" }, // en: daily_necessities
-  { label: "其他", value: "其他" } // en: others
+  { label: "汽车", value: "automotive" },
+  { label: "家电", value: "home_appliance" },
+  { label: "白电", value: "white_goods" },
+  { label: "黑电", value: "black_goods" },
+  { label: "医疗", value: "medical" },
+  { label: "消费电子", value: "consumer_electronics" },
+  { label: "包装", value: "packaging" },
+  { label: "工业零部件", value: "industrial_component" },
+  { label: "连接器/接插件", value: "connector" },
+  { label: "光学镜片", value: "optical_lens" },
+  { label: "日用品", value: "daily_necessities" },
+  { label: "其他", value: "others" }
 ]
 
 // 开合结构
 export const moldStructureOptions = [
-  { label: "两板模", value: "两板模" }, // en: two_plate
-  { label: "三板模", value: "三板模" }, // en: three_plate
-  { label: "热流道模", value: "热流道模" }, // en: hot_runner
-  { label: "冷流道模", value: "冷流道模" }, // en: cold_runner
-  { label: "叠层模", value: "叠层模" }, // en: stack_mold
-  { label: "家族模", value: "家族模" }, // en: family_mold
-  { label: "镶件模", value: "镶件模" }, // en: insert_mold
-  { label: "脱螺纹模", value: "脱螺纹模" }, // en: unscrewing_mold
-  { label: "气体辅助成型模", value: "气体辅助成型模" }, // en: gas_assist
-  { label: "其他", value: "其他" } // en: others
+  { label: "两板模", value: "two_plate" },
+  { label: "三板模", value: "three_plate" },
+  { label: "热流道模", value: "hot_runner" },
+  { label: "冷流道模", value: "cold_runner" },
+  { label: "叠层模", value: "stack_mold" },
+  { label: "家族模", value: "family_mold" },
+  { label: "镶件模", value: "insert_mold" },
+  { label: "脱螺纹模", value: "unscrewing_mold" },
+  { label: "气体辅助成型模", value: "gas_assist" },
+  { label: "其他", value: "others" }
 ]
 
 // 成型次数
@@ -232,39 +232,59 @@ export const recommendedTonnageOptions = [
 
 // 取件方式
 export const partRemovalActionOptions = [
-  { label: "手工取件", value: "手工取件" }, // en: manual
-  { label: "机械手取件", value: "机械手取件" }, // en: robot
-  { label: "自动掉落", value: "自动掉落" } // en: drop
+  { label: "手工取件", value: "manual" },
+  { label: "机械手取件", value: "robot" },
+  { label: "自动掉落", value: "drop" }
 ]
 
 // 精定位类型
 export const locatorTypeOptions = [
-  { label: "锥形锁", value: "锥形锁" }, // en: taper_lock
-  { label: "边锁", value: "边锁" }, // en: side_lock
-  { label: "楔形锁", value: "楔形锁" } // en: heel_block
+  { label: "锥形锁", value: "taper_lock" },
+  { label: "边锁", value: "side_lock" },
+  { label: "楔形锁", value: "heel_block" }
+]
+
+// 动作机构
+export const mechanismOptions = [
+  { label: "无", value: "none" },
+  { label: "滑块", value: "slide_core" },
+  { label: "斜顶", value: "lift_core" },
+  { label: "转盘式", value: "rotary_table" },
+  { label: "转轴式", value: "rotary_core" },
+  { label: "油缸抽芯", value: "hydraulic_cylinder" },
+  { label: "电机驱动", value: "motor_driven" }
+]
+
+// 特殊加工（后端为字符串列表字段，存中文标签）
+export const specialProcessOptions = [
+  { label: "气体辅助", value: "气体辅助" },
+  { label: "嵌件成型", value: "嵌件成型" },
+  { label: "发泡成型", value: "发泡成型" },
+  { label: "包胶成型", value: "包胶成型" },
+  { label: "加压", value: "加压" },
+  { label: "氮气注射", value: "氮气注射" },
+  { label: "延时", value: "延时" },
+  { label: "加压延时", value: "加压延时" },
+  { label: "氮气延时", value: "氮气延时" }
 ]
 
 // 流道类别
 export const runnerTypeOptions = [
-  { value: "热流道", label: "热流道" }, // en: hot_runner
-  { value: "冷流道", label: "冷流道" }, // en: cold_runner
-  { value: "热转冷", label: "热转冷" } // en: hot_to_cold_runner
+  { label: "全热流道", value: "hot_runner" },
+  { label: "全冷流道", value: "cold_runner" },
+  { label: "热转冷", value: "hot_to_cold" }
 ]
 
-// 冷流道浇口类别
+// 浇口类别
 export const gateTypeOptions = [
-  { label: "直浇口", value: "直浇口" }, // en: sprue_gate
-  { label: "侧浇口", value: "侧浇口" }, // en: edge_gate
-  { label: "点浇口", value: "点浇口" }, // en: pin_point_gate
-  { label: "搭接式浇口", value: "搭接式浇口" }, // en: overlap_gate
-  { label: "护耳浇口", value: "护耳浇口" }, // en: tab_gate
-  { label: "薄片浇口", value: "薄片浇口" }, // en: film_gate
-  { label: "扇形浇口", value: "扇形浇口" }, // en: fan_gate
-  { label: "环形浇口", value: "环形浇口" }, // en: ring_gate
-  { label: "盘形浇口", value: "盘形浇口" }, // en: disk_gate
-  { label: "伞形浇口", value: "伞形浇口" }, // en: diaphragm_gate
-  { label: "潜伏式浇口", value: "潜伏式浇口" }, // en: submarine_gate
-  { label: "弧形浇口", value: "弧形浇口" } // en: curved_gate
+  { label: "侧浇口", value: "edge" },
+  { label: "针点浇口", value: "pin" },
+  { label: "扇形浇口", value: "fan" },
+  { label: "搭接浇口", value: "tab" },
+  { label: "直接浇口", value: "direct" },
+  { label: "潜伏式浇口", value: "sub" },
+  { label: "热流道喷嘴", value: "hot_tip" },
+  { label: "阀浇口", value: "valve" }
 ]
 
 // 热流道浇口类别
@@ -276,9 +296,16 @@ export const hotNozzleTypeOptions = [
 
 //时序控制方式
 export const sequencingControlMethodOptions = [
-  { label: "液压", value: "液压" }, // en: hydraulic
-  { label: "气动", value: "气动" }, // en: pneumatic
-  { label: "电控", value: "电控" } // en: electric
+  { label: "注塑机PLC控制", value: "plc_internal" },
+  { label: "热流道系统PLC控制", value: "hot_runner_plc" },
+  { label: "气动时序器", value: "pneumatic_timer" }
+]
+
+// 针阀驱动方式
+export const valveActuationTypeOptions = [
+  { label: "气动", value: "pneumatic" },
+  { label: "液压", value: "hydraulic" },
+  { label: "电动", value: "electric" }
 ]
 
 // 吊模孔规格
@@ -333,16 +360,30 @@ export const sprueBushingRadiusOptions = [
 
 // 浇口形状
 export const gateShapeOptions = [
-  { label: "矩形", value: "矩形" },
-  { label: "圆形", value: "圆形" },
-  { label: "环形", value: "环形" },
-  { label: "其他", value: "其他" }
+  { label: "矩形截面", value: "rectangular" },
+  { label: "圆形截面", value: "circular" },
+  { label: "梯形", value: "trapezoid" },
+  { label: "环形", value: "annular" },
+  { label: "膜片", value: "diaphragm" }
 ]
 
 // 冷却类型
 export const coolingTypeOptions = [
-  { value: "水冷", label: "水冷" },                     // en: water_cooling
-  { value: "油冷", label: "油冷" },                     // en: oil_cooling
+  { label: "无冷却", value: "none" },
+  { label: "传统钻孔式", value: "conventional" },
+  { label: "随形冷却", value: "conformal" },
+  { label: "混合式", value: "hybrid" },
+  { label: "喷流/喷管式", value: "bubbler_spray" },
+  { label: "热虹吸", value: "thermal_siphon" }
+]
+
+// 冷却布局
+export const coolingLayoutOptions = [
+  { label: "单程直通", value: "single_pass" },
+  { label: "多程U型", value: "multi_pass" },
+  { label: "层叠式", value: "cascade" },
+  { label: "并联", value: "parallel" },
+  { label: "串联", value: "series" }
 ]
 
 // 冷却管道直径（单位：mm）
@@ -357,22 +398,30 @@ export const coolingChannelDiameterOptions = [
 
 //冷却管连接器类型、水路接口类型
 export const coolingFittingTypeOptions = [
-  { label: "快插式", value: "快插式" },       // en: quick_disconnect
-  { label: "BSPP 螺纹", value: "BSPP 螺纹" }, // en: bspp_thread
-  { label: "NPT 螺纹", value: "NPT 螺纹" },   // en: npt_thread
-  { label: "直通螺纹", value: "直通螺纹" },   // en: straight_thread
-  { label: "其他", value: "其他" }            // en: other
+  { label: "DIN 7665 M14×1.5", value: "din7665_m14x1.5" },
+  { label: "DIN 7665 M16×1.5", value: "din7665_m16x1.5" },
+  { label: "1/8\" NPT", value: "npt_1_8" },
+  { label: "1/4\" NPT", value: "npt_1_4" },
+  { label: "快插接头", value: "quick_disconnect" },
+  { label: "无", value: "none" }
 ]
 
 // 顶出类型
 export const ejectionTypeOptions = [
-  { label: "液压顶出", value: "液压顶出" },             // en: Hydraulic Ejection — Most common; hydraulic cylinder drives ejector plate from rear side (standard on most machines)
-  { label: "机械顶出", value: "机械顶出" },             // en: Mechanical Ejection — Uses mold opening stroke to trigger ejection via cams or levers; no independent power source, common on small machines
-  { label: "伺服电动顶出", value: "伺服电动顶出" },     // en: Servo-Electric Ejection — Servo motor with ball screw drives precise, programmable ejection; used in all-electric or high-end hybrid machines
-  { label: "气动顶出", value: "气动顶出" },             // en: Pneumatic Ejection — Air cylinder drives ejection; rare, used only for light-duty applications (e.g., thin-wall packaging)
-  { label: "无顶出装置", value: "无顶出装置" },         // en: No Ejection System — Machine lacks built-in ejection; manual part removal required (common on micro or custom machines)
-  { label: "其他", value: "其他" }                      // en: Other — Fallback for non-standard or custom ejection systems
+  { label: "顶针式", value: "pin" },
+  { label: "司筒式", value: "sleeve" },
+  { label: "推板式", value: "stripper" },
+  { label: "扁顶针", value: "blade" },
+  { label: "气顶", value: "air" },
+  { label: "旋转脱螺纹", value: "unscrewing" },
+  { label: "斜顶", value: "lifter" }
+]
 
+// 顶棍孔类型
+export const ejectorRodHoleTypeOptions = [
+  { label: "中心单孔", value: "center_single" },
+  { label: "四点分布", value: "four_point" },
+  { label: "自定义", value: "custom" }
 ]
 
 // 复位方式
@@ -385,10 +434,10 @@ export const resetMethodOptions = [
 
 // 吊装类型
 export const liftingTypeOptions = [
-  { label: "吊环螺钉", value: "吊环螺钉" },       // en: eye_bolt
-  { label: "沉头吊装孔", value: "沉头吊装孔" },   // en: countersunk_lifting_hole
-  { label: "通孔吊装", value: "通孔吊装" },       // en: through_hole_lifting
-  { label: "吊装槽", value: "吊装槽" }            // en: lifting_slot
+  { label: "吊环螺钉", value: "lifting_stud" },
+  { label: "吊装螺孔", value: "stud_hole" },
+  { label: "吊装槽", value: "lifting_slot" },
+  { label: "自定义", value: "custom" }
 ]
 
 // 吊环规格（按螺纹公称直径）
@@ -410,6 +459,7 @@ export const liftingEyeBoltOptions = [
 
 // 定位圈外径（标准值）
 export const locatingRingOuterDiaOptions = [
+  { label: "80mm", value: 80 },
   { label: "100mm", value: 100 },
   { label: "120mm", value: 120 },
   { label: "125mm", value: 125 },
@@ -419,25 +469,12 @@ export const locatingRingOuterDiaOptions = [
 
 // 动模定位圈外径（标准值）
 export const movingLocatingRingOuterDiaOptions = [
+  { label: "80mm", value: 80 },
   { label: "100mm", value: 100 },
   { label: "120mm", value: 120 },
   { label: "125mm", value: 125 },
   { label: "160mm", value: 160 },
   { label: "200mm", value: 200 }
-]
-
-// 辅助装置信息
-export const assistEquipmentOptions = [
-  { label: "模温机", value: "模温机" },
-  { label: "油压站", value: "油压站" },
-  { label: "抽真空", value: "抽真空" },
-  { label: "急冷急热", value: "急冷急热" },
-  { label: "IMD工艺", value: "IMD工艺" },
-  { label: "IML工艺", value: "IML工艺" },
-  { label: "氮气注塑", value: "氮气注塑" },
-  { label: "增压气泵", value: "增压气泵" },
-  { label: "射胶延时继电器", value: "射胶延时继电器" },
-  { label: "抽芯", value: "抽芯" },
 ]
 
 // 模温控制
@@ -448,3 +485,28 @@ export const moldTempControlOptions = [
   { label: "热油", value: "热油" },     // en: hot_oil
   { label: "发热管", value: "发热管" }  // en: cartridge_heater
 ]
+
+/**
+ * 历史中文枚举值 → const code 的别名表
+ * - 旧前端把中文标签直接写进 DB（如 runner_type='热流道'、gate_shape='矩形'），读侧靠本表容错
+ * - 仅用于读取时的规范化，不影响写入（写入一律用 code）
+ */
+export const moldEnumAliases: Record<string, Record<string, string>> = {
+  runner_type: { '热流道': 'hot_runner', '冷流道': 'cold_runner' },
+  gate_shape: { '矩形': 'rectangular', '圆形': 'circular', '梯形': 'trapezoid', '环形': 'annular' },
+  gate_type: { '针阀式热浇口': 'valve', '点浇口': 'pin', '热针点浇口': 'hot_tip' },
+}
+
+/**
+ * 枚举值规范化（读侧）
+ * - 入参是 code → 原样返回
+ * - 入参是中文标签 → 反查为 code
+ * - 入参是历史中文值 → 查别名表转 code
+ * - 未登记值 → 原样返回（容忍脏数据）
+ */
+export function normalizeEnumValue(field: string, value: any, options: OptionItem[]): any {
+  if (value === null || value === undefined || value === '') return value
+  const resolved = resolveOptionValue(value, options)
+  if (resolved !== value) return resolved
+  return moldEnumAliases[field]?.[value] ?? value
+}

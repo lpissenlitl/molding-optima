@@ -1,7 +1,7 @@
 import { useUserStore } from '@/stores/user'
 /**
  * 检查当前用户是否拥有指定权限
- * @param value 权限标识，可以是字符串 'add_mold' 或数组 ['add_mold', 'edit_mold']
+ * @param value 权限标识，可以是字符串 'create_mold' 或数组 ['create_mold', 'edit_mold']
  * @returns boolean
  */
 

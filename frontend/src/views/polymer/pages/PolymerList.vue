@@ -43,6 +43,25 @@
           </span>
         </el-button>
         <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('create_polymer')"
+          @click="import_dialog_visible = true"
+        >
+          <AppIcon icon="mdi:file-upload-outline" style="margin-right: 4px; font-size: 14px;" />
+          导入材料
+        </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('view_polymer')"
+          title="与导入模板同构，可修改后原样回导"
+          @click="exportMaterials"
+        >
+          <AppIcon icon="mdi:file-export-outline" style="margin-right: 4px; font-size: 14px;" />
+          导出材料
+        </el-button>
+        <el-button
           type="success"
           :disabled="selected_rows.length === 0"
           @click="exportListToExcel"
@@ -115,6 +134,12 @@
       v-model:show="show_table_setting"
       @close="refreshView"
     />
+
+    <!-- 离线填表导入弹窗 -->
+    <PolymerImportDialog
+      v-model:visible="import_dialog_visible"
+      @success="fetchList"
+    />
   </div>
 </template>
 
@@ -122,10 +147,12 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { hasPermission } from '@/utils/permission'
 import BaseTable, { type BaseTableColumn } from '@/components/BaseTable.vue'
 import TableSetting from '@/components/TableSetting.vue'
 import PolymerSearchForm from '../components/PolymerSearchForm.vue'
-import { polymerMethod, exportListData } from '@/api'
+import PolymerImportDialog from '../components/PolymerImportDialog.vue'
+import { polymerMethod, exportListData, exportPolymersExcel } from '@/api'
 import { getReportDownloadUrl } from '@/utils/assert'
 
 // 列表数据
@@ -154,6 +181,8 @@ const list_loading = ref(false)
 const table_size = ref<'small' | 'default' | 'large'>('default')
 const selected_rows = ref<any[]>([])
 const show_table_setting = ref(false)
+// 导入弹窗可见性（弹窗式，不占用页面布局）
+const import_dialog_visible = ref(false)
 
 // 列定义
 const table_columns = ref<BaseTableColumn[]>([
@@ -295,6 +324,15 @@ async function batchDelete() {
     }
   } catch {
     // 拦截器已统一 toast
+  }
+}
+
+/** 导出材料（宽表，与导入模板同构，可改后原样回导）：选中则导出选中的，未选中则导出全部 */
+async function exportMaterials() {
+  const ids = selected_rows.value.map((r) => r.id)
+  const ok = await exportPolymersExcel(ids.length > 0 ? ids : undefined)
+  if (ok) {
+    ElMessage.success(ids.length > 0 ? `已导出 ${ids.length} 条材料` : '已导出全部材料')
   }
 }
 

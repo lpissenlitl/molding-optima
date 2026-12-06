@@ -283,7 +283,7 @@
       <el-button
         type="primary"
         :loading="submitting"
-        :disabled="!hasPermission('update_machine')"
+        :disabled="!hasPermission('update_injection')"
         @click="handleSave"
       >
         {{ is_copy ? '保存为新条目' : (is_edit ? '保存' : '创建') }}
@@ -553,7 +553,7 @@ function openUnitConverter() {
 }
 
 async function handleSave() {
-  if (!hasPermission('update_machine')) {
+  if (!hasPermission('update_injection')) {
     ElMessage.warning('无机器信息的编辑权限')
     return
   }

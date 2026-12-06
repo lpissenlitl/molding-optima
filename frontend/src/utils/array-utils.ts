@@ -43,7 +43,7 @@ export function deepCopyObject(source: any, target: any) {
     if (Array.isArray(target[item])) {
       deepCopyArray(source[item], target[item])
     } else {
-      if (source.hasOwnProperty(item)) {
+      if (Object.prototype.hasOwnProperty.call(source, item)) {
         source[item] = target[item]
       }
     }
@@ -53,4 +53,29 @@ export function deepCopyObject(source: any, target: any) {
 
 export function arrayToMap(array: any[]) {
   return Object.fromEntries(array.map(item => [item.value, item.label]))
+}
+
+/** 选项项的最小结构：value 为后端 code，label 为中文标签 */
+export interface OptionItem {
+  value: string | number | boolean
+  label: string
+}
+
+/**
+ * 反查规范 value（code）：入参既可以是 code，也可以是中文标签
+ * - 命中 code → 原样返回
+ * - 命中 label → 返回该 label 对应的 code
+ * - 未命中 → 原样返回（容忍后端写入的未登记值）
+ */
+export function resolveOptionValue(value: any, options: OptionItem[]): any {
+  if (value === null || value === undefined || value === '') return value
+  const hit = options.find((opt) => opt.value === value || opt.label === value)
+  return hit ? hit.value : value
+}
+
+/** 取中文标签：入参既可以是 code，也可以是中文标签；未命中时回退为原值 */
+export function getOptionLabel(value: any, options: OptionItem[]): string {
+  if (value === null || value === undefined || value === '') return ''
+  const hit = options.find((opt) => opt.value === value || opt.label === value)
+  return hit ? hit.label : String(value)
 }

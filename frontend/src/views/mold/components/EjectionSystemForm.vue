@@ -1,4 +1,4 @@
-<!-- EjectionSystemForm - 顶出系统子表单（被 MoldForm 引用）：单层无嵌套，由 MoldForm 包裹在 el-card 内，props.ejectionSystem 直接双向绑定，flat items + groupIntoRows 自动分行（6 字段 → 2 行），类型覆盖 input / number / select + radio（plan 准备就绪，当前无字段触发） -->
+<!-- EjectionSystemForm - 顶出系统子表单（被 MoldForm 引用）：单层无嵌套，由 MoldForm 包裹在 el-card 内，props.ejectionSystem 直接双向绑定，flat items + groupIntoRows 自动分行，类型覆盖 input / number / select / radio -->
 
 <template>
   <el-form
@@ -46,6 +46,7 @@ import type { FormItem } from '@/utils/form-types'
 import {
   ejectionTypeOptions,
   resetMethodOptions,
+  ejectorRodHoleTypeOptions,
 } from '@/constants/mold-const'
 import FormFieldRenderer from './FormFieldRenderer.vue'
 
@@ -60,21 +61,25 @@ const rules = {}
 
 const formRef = ref<FormInstance>()
 
-/** 字段定义（flat items，6 个字段，4 列 → 自动分行 2 行）：原版有 3 个字段被注释（has_pre_ejection / pre_ejection_stroke / estimated_ejection_force），radio 类型已加入 v-else-if 链，未来启用时解开注释即可，并保持与 mold-const.ts 中 ejectionSystemForm 默认值字段对齐 */
-
+/** 字段定义（flat items，4 列自动分行）：顶出类型 / 复位方式存 const 的 code，顶棍孔类型同理 */
 const formItems: FormItem[] = [
   // --- 顶出配置 ---
-  { label: '顶出类型', prop: 'ejection_type', type: 'select', options: ejectionTypeOptions },
+  { label: '顶出类型', prop: 'ejection_type', type: 'select', options: ejectionTypeOptions, allowCreate: false },
   { label: '复位方式', prop: 'reset_method', type: 'select', options: resetMethodOptions },
+  { label: '顶棍孔类型', prop: 'ejector_rod_hole_type', type: 'select', options: ejectorRodHoleTypeOptions, allowCreate: false },
   { label: '顶棍孔直径', prop: 'ejector_rod_hole_diameter', type: 'number', unit: 'mm' },
+  { label: '顶棍孔深度', prop: 'ejector_rod_hole_depth', type: 'number', unit: 'mm' },
   { label: '顶棍孔X向间距', prop: 'ejector_rod_hole_spacing_x', type: 'number', unit: 'mm' },
   { label: '顶棍孔Y向间距', prop: 'ejector_rod_hole_spacing_y', type: 'number', unit: 'mm' },
   { label: '顶出行程', prop: 'ejection_stroke', type: 'number', unit: 'mm' },
 
-  // --- 以下字段暂未启用（与原版保持一致，注释保留以备后续扩展）---
+  // --- 预顶出 ---
+  { label: '是否有预顶出', prop: 'has_pre_ejection', type: 'radio' },
+  { label: '预顶出行程', prop: 'pre_ejection_stroke', type: 'number', unit: 'mm', disabled: () => props.ejectionSystem.has_pre_ejection !== true },
+  { label: '预估顶出力', prop: 'estimated_ejection_force', type: 'number', unit: 'kgf' },
 ]
 
-// 自动分行（4 列布局：6 字段 ÷ 4 列 = 2 行）
+// 自动分行（4 列布局，divider 自动占满一行）
 const rows = computed(() => groupIntoRows(formItems, { columns: 4 }))
 
 // 暴露给父组件 MoldForm 统一验证

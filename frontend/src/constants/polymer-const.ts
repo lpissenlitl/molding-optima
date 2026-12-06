@@ -40,7 +40,7 @@ export const polymerInfoForm = {
   drying_time_max: null,
   // 填充物组成：JSONField 类型，存储 [{filler_id, percentage, note}]；开关控制，默认仅靠厂商信息，用户主动打开后详细配置
 
-  polymer_filler_compositions: [],
+  polymer_filler_composition: [],
   // 流变属性
   rheology: {
     model_type: null,
@@ -233,10 +233,12 @@ export const colorOptions = [
   { value: "紫色", label: "紫色" },
 ]
 
+// 填充物形状 —— 与后端 Filler.shape 的 choices 逐项对齐（code 一致、标签一致）
 export const shapeOptions = [
-  { value: "fibrous", label: "纤维状" },
+  { value: "spherical", label: "球形" },
   { value: "platelet", label: "片状" },
-  { value: "spherical", label: "颗粒状" }
+  { value: "fibrous", label: "纤维状" },
+  { value: "irregular", label: "不规则" }
 ]
 
 export const fillerCategoryOptions = [

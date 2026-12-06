@@ -1,6 +1,7 @@
 ﻿/** molding-optima 前端 API 入口：按模块拆分（基础类 → identity → masterdata → process → 通用），所有请求走 /api/ 前缀，后端路由参考 backend/_moldx/urls.py */
 
 import request from '@/utils/request'
+import { downloadBlob } from '@/utils/download'
 import type { ProcessParameterFlat } from '@/views/process/optimization/components/parameterTransform'
 import type { TuningResult } from '@/types/optimization'
 
@@ -200,6 +201,189 @@ export const polymerMethod = new BaseRequest('/api/polymers/')
 export const fillerMethod = new BaseRequest('/api/fillers/')
 export const machineMethod = new BaseRequest('/api/injection-machines/')
 export const auxiliaryMethod = new BaseRequest('/api/auxiliary-equipments/')
+
+
+// ---- 模具 Excel 导入 / 导出（离线填表 → 导入；导出即模板，可改后回导）----
+
+/** 导入模式：唯一键重复时报错（新建） / 唯一键已存在则覆盖更新 */
+export type ExcelImportMode = 'create' | 'update'
+
+/** @deprecated 旧名，请用 ExcelImportMode */
+export type MoldImportMode = ExcelImportMode
+
+/** 下载模具导入模板（1 张数据表（模块块）+ 填写说明 + 枚举字典） */
+export function downloadMoldTemplate(): Promise<boolean> {
+  return downloadBlob('/api/molds/actions/import-template/', '模具导入模板.xlsx')
+}
+
+/** 导出单个模具详情（与模板同构） */
+export function exportMoldExcel(moldId: number, moldNo?: string): Promise<boolean> {
+  return downloadBlob(
+    `/api/molds/actions/export/${moldId}/`,
+    `模具_${moldNo || moldId}.xlsx`,
+  )
+}
+
+/** 上传 Excel 做全量校验（不写库）：返回错误清单或待导入摘要 */
+export function validateMoldImport(file: File, mode: MoldImportMode) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('mode', mode)
+  return request({
+    url: '/api/molds/actions/import-validate/',
+    method: 'post',
+    data: form,
+  })
+}
+
+/** 确认导入：服务端重新解析暂存文件后事务入库 */
+export function commitMoldImport(importId: string, mode: MoldImportMode) {
+  return request({
+    url: '/api/molds/actions/import-commit/',
+    method: 'post',
+    data: { import_id: importId, mode },
+  })
+}
+
+// ---- 批量导入 / 导出（宽表：一张工作表放多套模具）----
+
+/** 下载模具批量导入模板（宽表：一张表放多套模具） */
+export function downloadMoldBatchTemplate(): Promise<boolean> {
+  return downloadBlob('/api/molds/actions/import-template/batch/', '模具批量导入模板.xlsx')
+}
+
+/** 批量导出模具（一张宽表，可改后原样导回；不传 moldIds 则导出全部） */
+export function exportMoldsBatchExcel(moldIds?: number[]): Promise<boolean> {
+  const query = moldIds && moldIds.length > 0 ? `?mold_ids=${moldIds.join(',')}` : ''
+  return downloadBlob(`/api/molds/actions/export/batch/${query}`, '模具批量导出.xlsx')
+}
+
+/** 上传宽表做全量校验（不写库）：返回错误清单或待导入摘要 */
+export function validateMoldBatchImport(file: File, mode: MoldImportMode) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('mode', mode)
+  return request({
+    url: '/api/molds/actions/import-validate/batch/',
+    method: 'post',
+    data: form,
+  })
+}
+
+/** 确认批量导入：服务端重新解析暂存文件后事务入库 */
+export function commitMoldBatchImport(importId: string, mode: MoldImportMode) {
+  return request({
+    url: '/api/molds/actions/import-commit/batch/',
+    method: 'post',
+    data: { import_id: importId, mode },
+  })
+}
+
+
+// ---- 材料 Excel 导入 / 导出（宽表：一张表放多条材料）----
+
+/** 下载材料导入模板（宽表：一张表放多条材料） */
+export function downloadPolymerTemplate(): Promise<boolean> {
+  return downloadBlob('/api/polymers/actions/import-template/', '材料导入模板.xlsx')
+}
+
+/** 导出材料（宽表，与模板同构，可改后原样导回；不传 polymerIds 则导出全部） */
+export function exportPolymersExcel(polymerIds?: number[]): Promise<boolean> {
+  const query = polymerIds && polymerIds.length > 0 ? `?polymer_ids=${polymerIds.join(',')}` : ''
+  return downloadBlob(`/api/polymers/actions/export/${query}`, '材料批量导出.xlsx')
+}
+
+/** 上传宽表做全量校验（不写库）：返回错误清单或待导入摘要 */
+export function validatePolymerImport(file: File, mode: ExcelImportMode) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('mode', mode)
+  return request({
+    url: '/api/polymers/actions/import-validate/',
+    method: 'post',
+    data: form,
+  })
+}
+
+/** 确认导入：服务端重新解析暂存文件后事务入库 */
+export function commitPolymerImport(importId: string, mode: ExcelImportMode) {
+  return request({
+    url: '/api/polymers/actions/import-commit/',
+    method: 'post',
+    data: { import_id: importId, mode },
+  })
+}
+
+
+// ---- 填充物 Excel 导入 / 导出（宽表：一张表放多条填充物）----
+
+/** 下载填充物导入模板（宽表：一张表放多条填充物） */
+export function downloadFillerTemplate(): Promise<boolean> {
+  return downloadBlob('/api/fillers/actions/import-template/', '填充物导入模板.xlsx')
+}
+
+/** 导出填充物（宽表，与模板同构，可改后原样导回；不传 fillerIds 则导出全部） */
+export function exportFillersExcel(fillerIds?: number[]): Promise<boolean> {
+  const query = fillerIds && fillerIds.length > 0 ? `?filler_ids=${fillerIds.join(',')}` : ''
+  return downloadBlob(`/api/fillers/actions/export/${query}`, '填充物批量导出.xlsx')
+}
+
+/** 上传宽表做全量校验（不写库）：返回错误清单或待导入摘要 */
+export function validateFillerImport(file: File, mode: ExcelImportMode) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('mode', mode)
+  return request({
+    url: '/api/fillers/actions/import-validate/',
+    method: 'post',
+    data: form,
+  })
+}
+
+/** 确认导入：服务端重新解析暂存文件后事务入库 */
+export function commitFillerImport(importId: string, mode: ExcelImportMode) {
+  return request({
+    url: '/api/fillers/actions/import-commit/',
+    method: 'post',
+    data: { import_id: importId, mode },
+  })
+}
+
+
+// ---- 注塑机 Excel 导入 / 导出（宽表：一张表放多台注塑机）----
+
+/** 下载注塑机导入模板（宽表：一张表放多台注塑机） */
+export function downloadInjectionTemplate(): Promise<boolean> {
+  return downloadBlob('/api/injection-machines/actions/import-template/', '注塑机导入模板.xlsx')
+}
+
+/** 导出注塑机（宽表，与模板同构，可改后原样导回；不传 machineIds 则导出全部） */
+export function exportInjectionMachinesExcel(machineIds?: number[]): Promise<boolean> {
+  const query = machineIds && machineIds.length > 0 ? `?machine_ids=${machineIds.join(',')}` : ''
+  return downloadBlob(`/api/injection-machines/actions/export/${query}`, '注塑机批量导出.xlsx')
+}
+
+/** 上传宽表做全量校验（不写库）：返回错误清单或待导入摘要 */
+export function validateInjectionImport(file: File, mode: ExcelImportMode) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('mode', mode)
+  return request({
+    url: '/api/injection-machines/actions/import-validate/',
+    method: 'post',
+    data: form,
+  })
+}
+
+/** 确认导入：服务端重新解析暂存文件后事务入库 */
+export function commitInjectionImport(importId: string, mode: ExcelImportMode) {
+  return request({
+    url: '/api/injection-machines/actions/import-commit/',
+    method: 'post',
+    data: { import_id: importId, mode },
+  })
+}
+
 
  
 // ==================== 工艺管理（process）====================

@@ -45,6 +45,7 @@
       v-model="(model as any)[item.prop!]"
       :placeholder="getPlaceholder(item)"
       :disabled="getDisabled(item)"
+      :multiple="item.multiple === true"
       clearable
       filterable
       :allow-create="item.allowCreate !== false"

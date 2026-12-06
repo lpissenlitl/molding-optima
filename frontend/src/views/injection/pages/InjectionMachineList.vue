@@ -30,6 +30,25 @@
           <AppIcon icon="mdi:plus" style="margin-right: 4px; font-size: 14px;" />
           添加机器
         </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('create_injection')"
+          @click="import_dialog_visible = true"
+        >
+          <AppIcon icon="mdi:file-upload-outline" style="margin-right: 4px; font-size: 14px;" />
+          导入注塑机
+        </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('view_injection')"
+          title="与导入模板同构，可修改后原样回导"
+          @click="exportMachines"
+        >
+          <AppIcon icon="mdi:file-export-outline" style="margin-right: 4px; font-size: 14px;" />
+          导出注塑机
+        </el-button>
         <el-button type="success" plain @click="exportListToExcel">
           <AppIcon icon="mdi:download" style="margin-right: 4px; font-size: 14px;" />
           导出列表
@@ -85,6 +104,12 @@
         </el-table-column>
       </template>
     </BaseTable>
+
+    <!-- 离线填表导入弹窗 -->
+    <InjectionImportDialog
+      v-model:visible="import_dialog_visible"
+      @success="fetchList"
+    />
   </div>
 </template>
 
@@ -94,7 +119,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseTable, { type BaseTableColumn } from '@/components/BaseTable.vue'
 import InjectionSearchForm from '../components/InjectionSearchForm.vue'
-import { machineMethod, exportListData } from '@/api'
+import InjectionImportDialog from '../components/InjectionImportDialog.vue'
+import { machineMethod, exportListData, exportInjectionMachinesExcel } from '@/api'
 import { getReportDownloadUrl } from '@/utils/assert'
 import { hasPermission } from '@/utils/permission'
 
@@ -109,6 +135,8 @@ const list_data = ref<ListData>({ total: 0, items: [] })
 const list_loading = ref(false)
 const selected_rows = ref<any[]>([])
 const table_size = ref<'small' | 'default' | 'large'>('default')
+// 导入弹窗可见性（弹窗式，不占用页面布局）
+const import_dialog_visible = ref(false)
 
 // 查询参数（与 InjectionSearchForm 一致）
 const query = reactive({
@@ -193,17 +221,26 @@ function onReset() {
 // 操作
 
 function toAddMachine() {
-  if (!hasPermission('add_machine')) {
+  if (!hasPermission('create_injection')) {
     return ElMessage.warning('无添加机器权限')
   }
   router.push('/equipment/injection/new')
 }
 
 function updateMachine(row: any) {
-  if (!hasPermission('review_machine')) {
+  if (!hasPermission('view_injection')) {
     return ElMessage.warning('无该机器详细信息的查看权限')
   }
   router.push(`/equipment/injection/${row.id}/edit`)
+}
+
+/** 导出注塑机（宽表，与导入模板同构，可改后原样回导）：选中则导出选中的，未选中则导出全部 */
+async function exportMachines() {
+  const ids = selected_rows.value.map((r) => r.id)
+  const ok = await exportInjectionMachinesExcel(ids.length > 0 ? ids : undefined)
+  if (ok) {
+    ElMessage.success(ids.length > 0 ? `已导出 ${ids.length} 台注塑机` : '已导出全部注塑机')
+  }
 }
 
 async function exportListToExcel() {
@@ -222,7 +259,7 @@ async function exportListToExcel() {
 }
 
 async function deleteMachine(row: any) {
-  if (!hasPermission('delete_machine')) {
+  if (!hasPermission('delete_injection')) {
     return ElMessage.warning('无删除机器权限')
   }
   try {

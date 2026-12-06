@@ -151,12 +151,12 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="!polymer_info.polymer_filler_compositions || polymer_info.polymer_filler_compositions.length === 0">
+            <tr v-if="!polymer_info.polymer_filler_composition || polymer_info.polymer_filler_composition.length === 0">
               <td colspan="4" class="filler-empty">
                 暂无填充物，点击右上角“新增填充物”添加
               </td>
             </tr>
-            <tr v-for="(row, idx) in polymer_info.polymer_filler_compositions" :key="`filler_${idx}`">
+            <tr v-for="(row, idx) in polymer_info.polymer_filler_composition" :key="`filler_${idx}`">
               <td>
                 <el-select
                   v-model="row.filler_id"
@@ -380,7 +380,7 @@ const available_fillers = ref<any[]>([])
 
 /** 填充物总含量百分比（computed，顶部展示）*/
 const filler_total_percentage = computed(() => {
-  const list = polymer_info.value.polymer_filler_compositions || []
+  const list = polymer_info.value.polymer_filler_composition || []
   return list.reduce((sum: number, item: any) => {
     const v = Number(item?.percentage)
     return sum + (Number.isFinite(v) ? v : 0)
@@ -404,10 +404,10 @@ async function loadAvailableFillers() {
 }
 
 function addFillerRow() {
-  if (!polymer_info.value.polymer_filler_compositions) {
-    polymer_info.value.polymer_filler_compositions = []
+  if (!polymer_info.value.polymer_filler_composition) {
+    polymer_info.value.polymer_filler_composition = []
   }
-  polymer_info.value.polymer_filler_compositions.push({
+  polymer_info.value.polymer_filler_composition.push({
     filler_id: null,
     percentage: null,
     note: null,
@@ -415,7 +415,7 @@ function addFillerRow() {
 }
 
 function removeFillerRow(index: number | string) {
-  polymer_info.value.polymer_filler_compositions.splice(Number(index), 1)
+  polymer_info.value.polymer_filler_composition.splice(Number(index), 1)
 }
 
 /** 依据 filler_id 查找填充物名称（用于表格只读展示）*/
@@ -617,27 +617,29 @@ async function handleSave() {
 
   submitting.value = true
   try {
-    // 清理 null / 空字符串（保留 0 等有效值）
+    // 构造提交载荷（以传入为准）：
+    // - 顶层字段保留 null —— 显式 null 的语义是「清空」，后端按传入覆盖；
+    // - 四类嵌套参数（流变/PVT/机械/收缩）：整组为空 ⇒ 传 {}（后端语义＝删除该类参数）；
+    //   否则连同未填的 null 一起传，未填的字段按「清空」处理。
     const payload: any = {}
     for (const [key, val] of Object.entries(polymer_info.value)) {
-      if (val === null || val === '') {
+      if (key === 'id') continue
+      if (Array.isArray(val)) {
+        payload[key] = val
         continue
       }
-      if (typeof val === 'object' && !Array.isArray(val)) {
-        // 嵌套参数（流变/PVT/机械/收缩）内部同样要清理：
-        // model_type 是后端 schema 的非 Optional 字段，传 null 会被校验拒掉；
-        // id 不传（新建/复制由后端自增，编辑靠已有记录定位）；
-        // 清理后为空 dict 时，后端语义是「删除该类参数」
+      if (val !== null && typeof val === 'object') {
         const nested: any = {}
+        let has_value = false
         for (const [k, v] of Object.entries(val)) {
-          if (k !== 'id' && v !== null && v !== '') {
-            nested[k] = v
-          }
+          if (k === 'id') continue
+          nested[k] = v === '' ? null : v
+          if (v !== null && v !== '') has_value = true
         }
-        payload[key] = nested
-      } else {
-        payload[key] = val
+        payload[key] = has_value ? nested : {}
+        continue
       }
+      payload[key] = val === '' ? null : val
     }
 
     let res: any
@@ -648,7 +650,7 @@ async function handleSave() {
     }
 
     if (res.status === 0) {
-      ElMessage.success(is_edit ? '材料信息编辑成功！' : '材料信息新增成功！')
+      ElMessage.success(is_edit.value ? '材料信息编辑成功！' : '材料信息新增成功！')
       goBack()
     } else {
       ElMessage.error(res.msg || '保存失败')
@@ -695,7 +697,7 @@ async function loadDetail(id: number) {
         polymer_info.value.grade = null
       }
       // 若该 polymer 已有填充物组成数据，自动展开开关并加载填充物库
-      if (Array.isArray(polymer_info.value.polymer_filler_compositions) && polymer_info.value.polymer_filler_compositions.length > 0) {
+      if (Array.isArray(polymer_info.value.polymer_filler_composition) && polymer_info.value.polymer_filler_composition.length > 0) {
         showFillerComposition.value = true
       }
       loaded.value = true

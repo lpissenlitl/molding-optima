@@ -123,7 +123,7 @@ const items: FormItem[] = [
   { label: '名称', prop: 'name', type: 'input', required: true, placeholder: '如：玻璃纤维、碳酸钙' },
   { label: '缩写', prop: 'abbreviation', type: 'select', options: fillerTypeOptions, allowCreate: false, placeholder: '如：GF, TALC, CaCO₃' },
   { label: '类别', prop: 'category', type: 'select', options: fillerCategoryOptions, allowCreate: false, placeholder: '如：无机填充、增强纤维' },
-  { label: '形状', prop: 'shape', type: 'select', options: shapeOptions, allowCreate: false, placeholder: '如：球形、针状、片状' },
+  { label: '形状', prop: 'shape', type: 'select', options: shapeOptions, allowCreate: false, placeholder: '如：球形、片状、纤维状' },
   { label: '中位粒径(ρ)', prop: 'particle_size_d50', type: 'number', unit: 'μm', precision: 2 },
   { label: '长径比', prop: 'aspect_ratio', type: 'number', precision: 2 },
   { label: '含水率', prop: 'moisture_content', type: 'number', unit: '%', precision: 2 },
@@ -171,7 +171,7 @@ async function handleSave() {
     }
 
     if (res.status === 0) {
-      ElMessage.success(is_edit ? '填充物编辑成功！' : '填充物新增成功！')
+      ElMessage.success(is_edit.value ? '填充物编辑成功！' : '填充物新增成功！')
       goBack()
     } else {
       ElMessage.error(res.msg || '保存失败')

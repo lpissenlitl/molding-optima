@@ -1,5 +1,5 @@
 export function conversion(original_unit: string, converted_unit: string, original_value: number, injector_info: any, convert_type?:string) {
-    let VALID_NUMBER = 2
+    const VALID_NUMBER = 2
     if (!original_value) {
         // console.log("原始值为空" + original_value)
     } else if (!injector_info) {
@@ -129,7 +129,7 @@ export function conversion(original_unit: string, converted_unit: string, origin
             if(injector_info.max_screw_linear_velocity) {
                 return (original_value / injector_info.max_screw_linear_velocity * 100).toFixed(VALID_NUMBER + 1)
             }else if(injector_info.max_screw_rotation_speed) {
-                let max_screw_linear_velocity:any = conversion("rpm", "cm/s", injector_info.max_screw_linear_velocity, injector_info)
+                const max_screw_linear_velocity:any = conversion("rpm", "cm/s", injector_info.max_screw_linear_velocity, injector_info)
                 return (original_value / max_screw_linear_velocity * 100).toFixed(VALID_NUMBER + 1)
             }
         }else if (original_unit == "%" && converted_unit == "cm/s") {
@@ -138,7 +138,7 @@ export function conversion(original_unit: string, converted_unit: string, origin
             if(injector_info.max_screw_linear_velocity) {
                 return (original_value * injector_info.max_screw_linear_velocity / 100).toFixed(VALID_NUMBER + 1)
             }else if(injector_info.max_screw_rotation_speed) {
-                let max_screw_linear_velocity:any = conversion("rpm", "cm/s", injector_info.max_screw_linear_velocity, injector_info)
+                const max_screw_linear_velocity:any = conversion("rpm", "cm/s", injector_info.max_screw_linear_velocity, injector_info)
                 return (original_value * max_screw_linear_velocity / 100).toFixed(VALID_NUMBER + 1)
             }
         } else if (original_unit == "rpm" && converted_unit == "cm/s" && getScrewCircumference(injector_info)) {
@@ -175,7 +175,7 @@ export function conversion(original_unit: string, converted_unit: string, origin
 
 export function getScrewArea(injector_info: any) {
     if (injector_info.screw_diameter) {
-        let area = 3.141592653589793 * Number(injector_info.screw_diameter) * Number(injector_info.screw_diameter) / 4
+        const area = 3.141592653589793 * Number(injector_info.screw_diameter) * Number(injector_info.screw_diameter) / 4
         // console.log("面积{area}")
         return area
     } else{
@@ -195,7 +195,7 @@ export function getScrewCircumference(injector_info: any) {
 }
 
 export function changeVelocityToRate(velocity:number, injector_info:any) {
-    let volume:any = conversion("mm/s", "cm³/s", velocity, injector_info)
+    const volume:any = conversion("mm/s", "cm³/s", velocity, injector_info)
     // console.log("体积{volume}")
     return volume
 }
@@ -273,7 +273,7 @@ export function getPressureCoefficient(injector_info: any, convert_type: string)
 export function pressureConversion(original_unit: string, converted_unit: string, original_value: number, injector_info: any, convert_type?:string) {
     // 压力转换：1kg/cm2 = 14.223psi，1bar = 14.5psi，1MPa = 145psi
 
-    let VALID_NUMBER = 2
+    const VALID_NUMBER = 2
     if (original_unit == "PSI" && converted_unit == "kgf/cm²") {
         return (14.223 * original_value).toFixed(VALID_NUMBER)
     } else if (original_unit   == "kgf/cm²" && converted_unit == "PSI") {

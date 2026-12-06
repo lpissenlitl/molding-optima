@@ -24,7 +24,8 @@ service.interceptors.request.use(
   config => {
     const userStore = useUserStore()
     if (userStore.token) {
-      ;(config.headers as Record<string, string>)['X-Auth-Token'] = userStore.token
+      const headers = config.headers as Record<string, string>
+      headers['X-Auth-Token'] = userStore.token
     }
     return config
   },

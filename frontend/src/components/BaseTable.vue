@@ -117,7 +117,7 @@
             :name="`cell-${column.prop}`"
             :row="scope.row"
             :column="column"
-            :$index="scope.$index"
+            :index="scope.$index"
           >
             {{ formatCell(scope.row, column) }}
           </slot>

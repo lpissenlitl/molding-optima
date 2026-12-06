@@ -26,6 +26,25 @@
           新增填充物
         </el-button>
         <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('create_filler')"
+          @click="import_dialog_visible = true"
+        >
+          <AppIcon icon="mdi:file-upload-outline" style="margin-right: 4px; font-size: 14px;" />
+          导入填充物
+        </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('view_filler')"
+          title="与导入模板同构，可修改后原样回导"
+          @click="exportFillers"
+        >
+          <AppIcon icon="mdi:file-export-outline" style="margin-right: 4px; font-size: 14px;" />
+          导出填充物
+        </el-button>
+        <el-button
           type="success"
           plain
           :disabled="selected_rows.length === 0"
@@ -62,6 +81,12 @@
       :table-data="table_columns"
       v-model:show="show_table_setting"
     />
+
+    <!-- 离线填表导入弹窗 -->
+    <FillerImportDialog
+      v-model:visible="import_dialog_visible"
+      @success="getListData"
+    />
   </div>
 </template>
 
@@ -72,8 +97,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseTable, { type BaseTableColumn } from '@/components/BaseTable.vue'
 import TableSetting from '@/components/TableSetting.vue'
 import FillerSearchForm from '../components/FillerSearchForm.vue'
-import { fillerMethod, exportListData } from '@/api'
+import FillerImportDialog from '../components/FillerImportDialog.vue'
+import { fillerMethod, exportListData, exportFillersExcel } from '@/api'
 import { getReportDownloadUrl } from '@/utils/assert'
+import { hasPermission } from '@/utils/permission'
 import {
   fillerTypeOptions,
   fillerCategoryOptions,
@@ -97,6 +124,8 @@ const list_data = ref<{ items: any[]; total: number }>({ items: [], total: 0 })
 const list_loading = ref(false)
 const selected_rows = ref<any[]>([])
 const show_table_setting = ref(false)
+// 导入弹窗可见性（弹窗式，不占用页面布局）
+const import_dialog_visible = ref(false)
 
 // 列定义：用 column.map 实现 value→label 自动映射（BaseTable formatCell 自动用 map）
 const table_columns = ref<BaseTableColumn[]>([
@@ -204,6 +233,15 @@ async function deleteFiller(row: any) {
     }
   } catch {
     // 拦截器已统一 toast
+  }
+}
+
+/** 导出填充物（宽表，与导入模板同构，可改后原样回导）：选中则导出选中的，未选中则导出全部 */
+async function exportFillers() {
+  const ids = selected_rows.value.map((r) => r.id)
+  const ok = await exportFillersExcel(ids.length > 0 ? ids : undefined)
+  if (ok) {
+    ElMessage.success(ids.length > 0 ? `已导出 ${ids.length} 条填充物` : '已导出全部填充物')
   }
 }
 

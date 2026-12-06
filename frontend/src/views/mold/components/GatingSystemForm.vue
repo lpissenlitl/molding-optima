@@ -100,11 +100,13 @@ import {
   runnerTypeOptions,
   hotNozzleTypeOptions,
   sequencingControlMethodOptions,
+  valveActuationTypeOptions,
   sprueBushingOuterDiaOptions,
   sprueBushingBoreDiaOptions,
   sprueBushingRadiusOptions,
   gateTypeOptions,
   gateShapeOptions,
+  normalizeEnumValue,
 } from '@/constants/mold-const'
 import GatingCavityPanel from './GatingCavityPanel.vue'
 import FormFieldRenderer from './FormFieldRenderer.vue'
@@ -138,12 +140,12 @@ const hotRunnerItems: FormItem[] = [
   { label: '热流道类型', prop: 'hot_runner_system_type', type: 'select', options: hotNozzleTypeOptions },
   { label: '供应商', prop: 'hot_runner_supplier', type: 'input' },
   // 针阀驱动方式：仅热流道类型 = 针阀式时可填
-  { label: '针阀驱动方式', prop: 'valve_actuation_type', type: 'input', disabled: () => props.gatingSystem.hot_runner_system_type !== '针阀式' },
+  { label: '针阀驱动方式', prop: 'valve_actuation_type', type: 'select', options: valveActuationTypeOptions, allowCreate: false, disabled: () => props.gatingSystem.hot_runner_system_type !== '针阀式' },
   { label: '分流板温控区数', prop: 'hot_runner_manifold_zones', type: 'integer', unit: '组', precision: 0 },
   { label: '热喷嘴数量', prop: 'hot_runner_nozzle_count', type: 'integer', unit: '个', precision: 0 },
   { label: '是否序流控制', prop: 'has_sequencing_control', type: 'radio' },
   // 时序控制方式：仅当 has_sequencing_control = true 时可填
-  { label: '时序控制方式', prop: 'sequencing_control_method', type: 'select', options: sequencingControlMethodOptions, disabled: () => props.gatingSystem.has_sequencing_control !== true },
+  { label: '时序控制方式', prop: 'sequencing_control_method', type: 'select', options: sequencingControlMethodOptions, allowCreate: false, disabled: () => props.gatingSystem.has_sequencing_control !== true },
 ]
 
 const coldRunnerItems: FormItem[] = [
@@ -152,6 +154,9 @@ const coldRunnerItems: FormItem[] = [
   { label: '浇口套外径 D1', prop: 'sprue_bushing_outer_dia', type: 'select', options: sprueBushingOuterDiaOptions, unit: 'mm' },
   { label: '浇口套孔径 D2', prop: 'sprue_bushing_bore_dia', type: 'select', options: sprueBushingBoreDiaOptions, unit: 'mm' },
   { label: '球面半径 R', prop: 'sprue_bushing_radius', type: 'select', options: sprueBushingRadiusOptions, unit: 'mm' },
+  { label: '密封锥角 θ', prop: 'sprue_bushing_angle', type: 'number', unit: '°', precision: 2 },
+  { label: '衬套材质', prop: 'sprue_bushing_material', type: 'input' },
+  { label: '衬套标准', prop: 'sprue_bushing_standard', type: 'input' },
 ]
 
 const cavityItems: FormItem[] = [
@@ -200,15 +205,19 @@ const gateAnnulusItems: FormItem[] = [
 // 条件显示（流道类型提示在 MoldForm 的 tab label 上以 tag 呈现，这里不重复；
 //   若未来需要在某处重新显示提示语，可从这里恢复逻辑）
 
+/** 流道类别规范化：后端存 const 的 code，历史数据可能存中文标签 */
+const runner_type_code = computed(() =>
+  normalizeEnumValue('runner_type', props.gatingSystem.runner_type, runnerTypeOptions),
+)
 
 const showHotRunner = computed(() =>
-  props.gatingSystem.runner_type === '热流道' ||
-  props.gatingSystem.runner_type === '热转冷'
+  runner_type_code.value === 'hot_runner' ||
+  runner_type_code.value === 'hot_to_cold'
 )
 
 const showColdRunner = computed(() =>
-  props.gatingSystem.runner_type === '冷流道' ||
-  props.gatingSystem.runner_type === '热转冷'
+  runner_type_code.value === 'cold_runner' ||
+  runner_type_code.value === 'hot_to_cold'
 )
 
 // 折叠状态管理（本地 ref，不放数据对象上避免序列化）

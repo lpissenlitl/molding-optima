@@ -101,7 +101,7 @@
       <!-- 浇注系统级字段（gating_system 共享的，不属于任何 cavity） -->
       <el-row :gutter="24" class="subsection-block__content">
         <el-col :xs="24" :sm="12" :md="6">
-          <DerivedField label="流道类别" :value="gatingDerived?.runner_type" />
+          <DerivedField label="流道类别" :value="runner_type_label" />
         </el-col>
         <el-col :xs="24" :sm="12" :md="6">
           <DerivedField
@@ -110,7 +110,7 @@
             unit="g"
           />
         </el-col>
-        <template v-if="gatingDerived?.runner_type === '冷流道' || gatingDerived?.runner_type === '热转冷'">
+        <template v-if="is_cold_runner">
           <el-col :xs="24" :sm="12" :md="6">
             <DerivedField
               label="流道重量"
@@ -119,7 +119,7 @@
             />
           </el-col>
         </template>
-        <template v-if="gatingDerived?.runner_type === '热流道' || gatingDerived?.runner_type === '热转冷'">
+        <template v-if="is_hot_runner">
           <el-col :xs="24" :sm="12" :md="6">
             <DerivedField
               label="热喷嘴数量"
@@ -204,29 +204,29 @@
               <AppIcon icon="mdi:flash-triangle-outline" />
               浇口 #{{ gIdx + 1 }}
               <template v-if="gate.gate_shape">
-                <span class="subsection-block__shot">（{{ gate.gate_shape }}）</span>
+                <span class="subsection-block__shot">（{{ gate_shape_label(gate) }}）</span>
               </template>
             </span>
           </div>
           <el-row :gutter="24" class="subsection-block__content">
             <el-col :xs="24" :sm="12" :md="6">
-              <DerivedField label="浇口类别" :value="gate.gate_type" />
+              <DerivedField label="浇口类别" :value="gate_type_label(gate)" />
             </el-col>
             <el-col :xs="24" :sm="12" :md="6">
               <DerivedField label="浇口数量" :value="gate.gate_count" unit="个" />
             </el-col>
             <el-col :xs="24" :sm="12" :md="6">
-              <DerivedField label="浇口形状" :value="gate.gate_shape" />
+              <DerivedField label="浇口形状" :value="gate_shape_label(gate)" />
             </el-col>
             <el-col :xs="24" :sm="12" :md="6">
               <DerivedField label="浇口位置" :value="gate.location_description" />
             </el-col>
-            <template v-if="gate.gate_shape === '圆形'">
+            <template v-if="gate_shape_code(gate) === 'circular'">
               <el-col :xs="24" :sm="12" :md="6">
                 <DerivedField label="浇口直径" :value="gate.diameter" unit="mm" />
               </el-col>
             </template>
-            <template v-else-if="gate.gate_shape === '矩形'">
+            <template v-else-if="gate_shape_code(gate) === 'rectangular'">
               <el-col :xs="24" :sm="12" :md="6">
                 <DerivedField label="浇口长" :value="gate.length" unit="mm" />
               </el-col>
@@ -245,10 +245,17 @@
 <script setup lang="ts">
 import { ref, watch, inject, computed } from 'vue'
 import { moldMethod } from '@/api'
+import {
+  runnerTypeOptions,
+  gateTypeOptions,
+  gateShapeOptions,
+  normalizeEnumValue,
+} from '@/constants/mold-const'
+import { getOptionLabel } from '@/utils/array-utils'
 import DerivedField from './DerivedField.vue'
 import { useConditionDerived } from './composables/useConditionDerived.js'
 import { ConditionKey } from './types.js'
-import type { Condition } from './types.js'
+import type { Condition, GateSummary } from './types.js'
 
 // Props
 const props = withDefaults(
@@ -282,6 +289,37 @@ const {
   cavities,
   shotIndexDisplay,
 } = useConditionDerived(condition)
+
+// 枚举展示：后端存 const 的 code，历史数据可能存中文标签 → 统一规范化后再判断与显示
+const runner_type_code = computed(() =>
+  normalizeEnumValue('runner_type', gatingDerived.value?.runner_type, runnerTypeOptions),
+)
+const runner_type_label = computed(() =>
+  runner_type_code.value ? getOptionLabel(runner_type_code.value, runnerTypeOptions) : '',
+)
+const is_cold_runner = computed(() =>
+  runner_type_code.value === 'cold_runner' || runner_type_code.value === 'hot_to_cold',
+)
+const is_hot_runner = computed(() =>
+  runner_type_code.value === 'hot_runner' || runner_type_code.value === 'hot_to_cold',
+)
+
+/** 浇口形状 → code */
+function gate_shape_code(gate: GateSummary): string {
+  return normalizeEnumValue('gate_shape', gate.gate_shape, gateShapeOptions)
+}
+
+/** 浇口形状 → 中文标签 */
+function gate_shape_label(gate: GateSummary): string {
+  const code = gate_shape_code(gate)
+  return code ? getOptionLabel(code, gateShapeOptions) : ''
+}
+
+/** 浇口类型 → 中文标签 */
+function gate_type_label(gate: GateSummary): string {
+  const code = normalizeEnumValue('gate_type', gate.gate_type, gateTypeOptions)
+  return code ? getOptionLabel(code, gateTypeOptions) : ''
+}
 
 // 模具下拉状态
 const moldQuery = ref<string>(condition.mold_info?.mold_no ?? '')

@@ -138,32 +138,6 @@
               <FormFieldRenderer :item="item" :model="mold_info" />
             </el-col>
           </el-row>
-
-          <!-- 辅助装置（多选）：领域知识用 tooltip，按需 hover 查看 -->
-          <el-divider content-position="left" class="custom-form__divider">
-            辅助装置
-          </el-divider>
-          <el-tooltip
-            content="辅助装置是安装在模具上的功能性附加设备，例如：液压抽芯油缸、气动阀、热流道温控箱、模内传感器等。"
-            placement="top"
-          >
-            <el-select
-              v-model="checked_assist_equipments"
-              multiple
-              filterable
-              :allow-create="true"
-              default-first-option
-              placeholder="请选择或输入辅助装置（如液压抽芯、热流道温控箱）"
-              style="width: 100%;"
-            >
-              <el-option
-                v-for="item in assistEquipmentOptions"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
-          </el-tooltip>
         </el-form>
       </el-card>
     </div>
@@ -203,8 +177,13 @@ import {
   liftingEyeBoltOptions,
   locatingRingOuterDiaOptions,
   movingLocatingRingOuterDiaOptions,
-  assistEquipmentOptions,
+  mechanismOptions,
+  specialProcessOptions,
+  locatorTypeOptions,
+  runnerTypeOptions,
+  normalizeEnumValue,
 } from '@/constants/mold-const'
+import { getOptionLabel } from '@/utils/array-utils'
 import {
   productMajorOptions,
   mediumOptionsMap,
@@ -260,35 +239,21 @@ const ejection_system = computed(() => mold_info.value.ejection_system)
 
 /** 流道类型 → badge 文字颜色 class */
 function getRunnerTypeClass(runnerType: string): 'hot' | 'cold' | 'mixed' | 'empty' {
-  if (runnerType === '热流道') return 'hot'
-  if (runnerType === '冷流道') return 'cold'
-  if (runnerType === '热转冷') return 'mixed'
+  const code = normalizeEnumValue('runner_type', runnerType, runnerTypeOptions)
+  if (code === 'hot_runner') return 'hot'
+  if (code === 'cold_runner') return 'cold'
+  if (code === 'hot_to_cold') return 'mixed'
   return 'empty'
 }
 
 /** 流道类型 → badge 文字映射 */
 function getRunnerTypeLabel(runnerType: string): string {
-  if (runnerType === '热流道') return '热流道'
-  if (runnerType === '冷流道') return '冷流道'
-  if (runnerType === '热转冷') return '热转冷'
-  return '未选'
+  const code = normalizeEnumValue('runner_type', runnerType, runnerTypeOptions)
+  return code ? getOptionLabel(code, runnerTypeOptions) : '未选'
 }
 
 /** 浇注系统 tabs（默认第一个） */
 const activeGating = ref('0')
-
-/** 辅助装置（双向绑定到 mold_info.mechanism） */
-const checked_assist_equipments = computed({
-  get(): string[] {
-    if (mold_info.value.mechanism) {
-      return mold_info.value.mechanism.split('|').filter(Boolean)
-    }
-    return []
-  },
-  set(value: string[]) {
-    mold_info.value.mechanism = value.length > 0 ? value.join('|') : null
-  },
-})
 
 // 字段定义
 
@@ -296,14 +261,19 @@ const checked_assist_equipments = computed({
 const basicItems: FormItem[] = [
   { label: '模具编号', prop: 'mold_no', type: 'input' },
   { label: '模具名称', prop: 'mold_name', type: 'input' },
+  { label: '模具状态', prop: 'status', type: 'input', placeholder: '如：设计中 / 已量产 / 闲置' },
   { label: '模具类型', prop: 'mold_type', type: 'select', options: moldTypeOptions, allowCreate: false },
   { label: '模具类别', prop: 'category', type: 'select', options: moldCategoryOptions, allowCreate: false },
   { label: '模具结构', prop: 'structure', type: 'select', options: moldStructureOptions, allowCreate: false },
   { label: '注射次数', prop: 'shot_count', type: 'select', options: shotCountOptions, allowCreate: false },
   { label: '模腔布局', prop: 'cavity_layout', type: 'input' },
+  { label: '型腔数量', prop: 'cavity_count', type: 'integer', unit: '腔', precision: 0 },
   { label: '目标成型周期', prop: 'target_cycle_time', type: 'number', unit: 's', precision: 2 },
   { label: '客户机吨位', prop: 'recommended_tonnage', type: 'number', unit: 'Ton', precision: 0 },
   // "总注射重量" 故意不展示：多射下不同材料相加无意义，重量已在 GatingSystem 按射维护
+  { label: '动作机构', prop: 'mechanism', type: 'select', options: mechanismOptions, allowCreate: false },
+  { label: '特殊加工', prop: 'special_processes', type: 'select', options: specialProcessOptions, multiple: true, allowCreate: false },
+  { label: 'WBS', prop: 'wbs', type: 'input' },
   { label: '产品大类', prop: 'product_category', type: 'select', options: productMajorOptions, allowCreate: false },
   { label: '产品中类', prop: 'product_subcategory', type: 'select', options: [], allowCreate: false },  // 联动 mediumOptionsMap[product_category]
   { label: '产品小类', prop: 'product_model', type: 'select', options: [], allowCreate: false },  // 联动 minorOptionsMap[product_subcategory]
@@ -318,13 +288,22 @@ const structureItems: FormItem[] = [
   { label: '模具重量', prop: 'mold_weight', type: 'number', unit: 'kg', precision: 2 },
   { label: '吊装类型', prop: 'handling_type', type: 'select', options: liftingTypeOptions, allowCreate: false },
   { label: '吊环规格', prop: 'handling_thread_size', type: 'select', options: liftingEyeBoltOptions, allowCreate: false },
+  { label: '吊装螺孔深度', prop: 'handling_thread_depth', type: 'number', unit: 'mm', precision: 2 },
   { label: '吊装点数量', prop: 'handling_point_count', type: 'integer', unit: '个', precision: 0 },
+  { label: '吊装点位置', prop: 'handling_position', type: 'input', placeholder: '如：四角 / X方向中点' },
   { label: '定模定位圈外径', prop: 'locating_ring_outer_dia', type: 'number-select', options: locatingRingOuterDiaOptions, unit: 'mm' },
   { label: '定模定位圈内径', prop: 'locating_ring_inner_dia', type: 'number', unit: 'mm', precision: 2 },
   { label: '定模定位圈高度', prop: 'locating_ring_height', type: 'number', unit: 'mm', precision: 2 },
+  { label: '定位圈材质', prop: 'locating_ring_material', type: 'input' },
+  { label: '定位圈标准', prop: 'locating_ring_standard', type: 'input' },
   { label: '动模定位圈外径', prop: 'mov_half_locating_ring_outer_dia', type: 'number-select', options: movingLocatingRingOuterDiaOptions, unit: 'mm' },
   { label: '动模定位圈内径', prop: 'mov_half_locating_ring_inner_dia', type: 'number', unit: 'mm', precision: 2 },
   { label: '动模定位圈高度', prop: 'mov_half_locating_ring_height', type: 'number', unit: 'mm', precision: 2 },
+  { label: '导柱直径', prop: 'guide_pin_diameter', type: 'number', unit: 'mm', precision: 2 },
+  { label: '导柱数量', prop: 'guide_pin_count', type: 'integer', unit: '根', precision: 0 },
+  { label: '是否有精定位', prop: 'has_precision_locator', type: 'radio' },
+  { label: '精定位类型', prop: 'locator_type', type: 'select', options: locatorTypeOptions, allowCreate: false, disabled: () => mold_info.value.has_precision_locator !== true },
+  { label: '精定位位置', prop: 'locator_position', type: 'input', placeholder: '如：四角 / 长边中点' },
   { label: '取件方式', prop: 'part_removal_action', type: 'select', options: partRemovalActionOptions, allowCreate: false },
   { label: '开模行程', prop: 'recommended_opening_stroke', type: 'number', unit: 'mm', precision: 2 },
   { label: '流道分离距离', prop: 'runner_separation_distance', type: 'number', unit: 'mm', precision: 2 },
@@ -424,12 +403,14 @@ async function handleSave() {
 
   submitting.value = true
   try {
-    // 清理 null 值（保留 0、空字符串以外的有效值）
+    // 以传入为准：保留 null 与空数组，让后端能区分「没传」与「显式清空」
+    // - null / ''  → 传 null（清空该字段）
+    // - []         → 传空数组（清空列表，如删光所有射）
+    // - undefined  → 不传（后端保持原值）
     const payload: any = {}
     for (const [key, val] of Object.entries(mold_info.value)) {
-      if (val !== null && val !== '') {
-        payload[key] = val
-      }
+      if (val === undefined) continue
+      payload[key] = val === '' ? null : val
     }
 
     let res: any
@@ -473,6 +454,10 @@ async function loadDetail(id: number) {
     const res: any = await moldMethod.getDetail(id)
     if (res.status === 0) {
       Object.assign(mold_info.value, res.data)
+      // 多选字段必须是数组（后端可能返回 null），否则 el-select multiple 绑定异常
+      if (!Array.isArray(mold_info.value.special_processes)) {
+        mold_info.value.special_processes = []
+      }
       loaded.value = true
     } else {
       ElMessage.error(res.msg || '未读取到相关模具信息')

@@ -67,7 +67,7 @@
             <span
               :class="['gate-block__shape', { 'is-placeholder': !gate.gate_shape }]"
             >
-              {{ gate.gate_shape || '未选择形状' }}
+              {{ shapeLabel(gate) || '未选择形状' }}
             </span>
           </span>
           <!-- 删除按钮：gate > 1 才显示（最少保留一个浇口） -->
@@ -97,7 +97,7 @@
         </el-row>
 
         <!-- Gate 尺寸字段（按 gate_shape 条件显示）============ -->
-        <template v-if="gate.gate_shape === '矩形'">
+        <template v-if="shapeCode(gate) === 'rectangular'">
           <div class="gate-block__subsection">
             <el-row :gutter="24">
               <el-col
@@ -111,7 +111,7 @@
           </div>
         </template>
 
-        <template v-else-if="gate.gate_shape === '梯形'">
+        <template v-else-if="shapeCode(gate) === 'trapezoid'">
           <div class="gate-block__subsection">
             <el-row :gutter="24">
               <el-col
@@ -125,7 +125,7 @@
           </div>
         </template>
 
-        <template v-else-if="gate.gate_shape === '圆形'">
+        <template v-else-if="shapeCode(gate) === 'circular'">
           <div class="gate-block__subsection">
             <el-row :gutter="24">
               <el-col
@@ -139,7 +139,7 @@
           </div>
         </template>
 
-        <template v-else-if="gate.gate_shape === '环形'">
+        <template v-else-if="shapeCode(gate) === 'annular'">
           <div class="gate-block__subsection">
             <el-row :gutter="24">
               <el-col
@@ -171,7 +171,8 @@
 import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FormItem } from '@/utils/form-types'
-import { gateForm } from '@/constants/mold-const'
+import { gateForm, gateShapeOptions, normalizeEnumValue } from '@/constants/mold-const'
+import { getOptionLabel } from '@/utils/array-utils'
 import FormFieldRenderer from './FormFieldRenderer.vue'
 
 const props = defineProps<{
@@ -220,13 +221,24 @@ function removeGate(gIdx: number) {
 
 /** Gate 形状 → Material Design Icon */
 function shapeIcon(shape?: string): string {
-  switch (shape) {
-    case '矩形': return 'mdi:rectangle-outline'
-    case '梯形': return 'mdi:triangle-outline'
-    case '圆形': return 'mdi:circle-outline'
-    case '环形': return 'mdi:ring'
+  switch (normalizeEnumValue('gate_shape', shape, gateShapeOptions)) {
+    case 'rectangular': return 'mdi:rectangle-outline'
+    case 'trapezoid': return 'mdi:triangle-outline'
+    case 'circular': return 'mdi:circle-outline'
+    case 'annular': return 'mdi:ring'
     default: return 'mdi:circle-medium'
   }
+}
+
+/** 浇口形状规范化：后端存 const 的 code，历史数据可能存中文标签 */
+function shapeCode(gate: Record<string, any>): string {
+  return normalizeEnumValue('gate_shape', gate.gate_shape, gateShapeOptions)
+}
+
+/** 浇口形状中文标签（未选择时返回空串） */
+function shapeLabel(gate: Record<string, any>): string {
+  const code = shapeCode(gate)
+  return code ? getOptionLabel(code, gateShapeOptions) : ''
 }
 </script>
 

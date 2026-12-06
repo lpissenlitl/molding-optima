@@ -28,7 +28,7 @@
       <template #toolbar>
         <el-button
           type="success"
-          :disabled="!hasPermission('add_mold')"
+          :disabled="!hasPermission('create_mold')"
           @click="goCreate"
         >
           <AppIcon icon="mdi:plus" style="margin-right: 4px; font-size: 14px;" />
@@ -45,6 +45,33 @@
             ({{ selected_rows.length }})
           </span>
         </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('create_mold')"
+          @click="import_dialog_visible = true"
+        >
+          <AppIcon icon="mdi:file-upload-outline" style="margin-right: 4px; font-size: 14px;" />
+          导入模具
+        </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('create_mold')"
+          @click="batch_import_dialog_visible = true"
+        >
+          <AppIcon icon="mdi:table-plus" style="margin-right: 4px; font-size: 14px;" />
+          批量导入
+        </el-button>
+        <el-button
+          type="primary"
+          plain
+          :disabled="!hasPermission('view_mold')"
+          @click="exportMoldsBatch"
+        >
+          <AppIcon icon="mdi:file-export-outline" style="margin-right: 4px; font-size: 14px;" />
+          批量导出
+        </el-button>
       </template>
 
       <!-- 模具编号列：可点击跳编辑 -->
@@ -53,7 +80,7 @@
           v-if="row.mold_no"
           type="primary"
           @click="goEdit(row)"
-          :disabled="!hasPermission('review_mold')"
+          :disabled="!hasPermission('view_mold')"
         >
           {{ row.mold_no }}
         </el-link>
@@ -62,15 +89,22 @@
 
       <!-- 行操作列 -->
       <template #append-columns>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
+        <el-table-column label="操作" width="250" align="center" fixed="right">
           <template #default="{ row }">
             <span class="row-action-buttons">
               <el-button type="text"
                 @click="goEdit(row)"
-                :disabled="!hasPermission('review_mold')"
+                :disabled="!hasPermission('view_mold')"
               >
                 <AppIcon icon="mdi:pencil-outline" style="margin-right: 4px; font-size: 14px;" />
                 编辑
+              </el-button>
+              <el-button type="text"
+                @click="exportMold(row)"
+                :disabled="!hasPermission('view_mold')"
+              >
+                <AppIcon icon="mdi:file-export-outline" style="margin-right: 4px; font-size: 14px;" />
+                导出
               </el-button>
               <el-button type="text"
                 class="text-danger"
@@ -85,6 +119,19 @@
         </el-table-column>
       </template>
     </BaseTable>
+
+    <!-- 离线填表导入弹窗 -->
+    <MoldImportDialog
+      v-model:visible="import_dialog_visible"
+      @success="fetchList"
+    />
+
+    <!-- 批量离线填表导入弹窗（宽表：一行一条记录，一套模具多行） -->
+    <MoldImportDialog
+      v-model:visible="batch_import_dialog_visible"
+      batch
+      @success="fetchList"
+    />
   </div>
 </template>
 
@@ -97,7 +144,16 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { hasPermission } from '@/utils/permission'
 import BaseTable, { type BaseTableColumn } from '@/components/BaseTable.vue'
 import MoldSearchForm from '../components/MoldSearchForm.vue'
-import { moldMethod } from '@/api'
+import MoldImportDialog from '../components/MoldImportDialog.vue'
+import { moldMethod, exportMoldExcel, exportMoldsBatchExcel } from '@/api'
+import {
+  moldTypeOptions,
+  moldCategoryOptions,
+  moldStructureOptions,
+  partRemovalActionOptions,
+  liftingTypeOptions,
+} from '@/constants/mold-const'
+import { getOptionLabel, type OptionItem } from '@/utils/array-utils'
 
 // 类型
 
@@ -126,16 +182,25 @@ const list_data = ref<ListData>({ total: 0, items: [] })
 const list_loading = ref(false)
 const table_size = ref<'small' | 'default' | 'large'>('default')
 const selected_rows = ref<any[]>([])
+// 导入弹窗可见性（弹窗式，不占用页面布局）
+const import_dialog_visible = ref(false)
+// 批量导入弹窗可见性（宽表结构）
+const batch_import_dialog_visible = ref(false)
 
 // 列定义：visible: true → 默认显示；visible: false → 默认隐藏（高级列，用户可手动打开列筛选启用）；filterable: true → 启用 BaseTable 列筛选（漏斗），从 BaseTableColumn.filterable 读取
+
+/** 枚举列格式化：后端存 const 的 code，列表展示中文标签 */
+function enumFormatter(options: OptionItem[]) {
+  return (value: any) => (value ? getOptionLabel(value, options) : '')
+}
 
 const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '模具编号', prop: 'mold_no', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: true, label: '模具名称', prop: 'mold_name', minWidth: 200, align: 'left', header_align: 'center', sortable: false, tooltip: true, filterable: false },
-  { visible: true, label: '模具类型', prop: 'mold_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '模具类别', prop: 'category', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: true, label: '模具类型', prop: 'mold_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false, formatLabel: enumFormatter(moldTypeOptions) },
+  { visible: true, label: '模具类别', prop: 'category', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false, formatLabel: enumFormatter(moldCategoryOptions) },
   { visible: true, label: '制作方式', prop: 'manufacturing_method', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: true, label: '模具结构', prop: 'structure', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: true, label: '模具结构', prop: 'structure', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false, formatLabel: enumFormatter(moldStructureOptions) },
   { visible: true, label: '模腔布局', prop: 'cavity_layout', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '注射次数', prop: 'shot_count', minWidth: 100, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: true, label: '产品大类', prop: 'product_category', minWidth: 120, align: 'center', sortable: false, tooltip: false, filterable: false },
@@ -145,10 +210,10 @@ const table_columns = ref<BaseTableColumn[]>([
   { visible: true, label: '推荐吨位[Ton]', prop: 'recommended_tonnage', minWidth: 150, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: true, label: '最小锁模力[Ton]', prop: 'min_clamping_force', minWidth: 140, align: 'center', sortable: false, tooltip: false, filterable: false },
   // 结构与工艺参数列（默认隐藏，可在列筛选中开启）
-  { visible: false, label: '取件方式', prop: 'part_removal_action', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: false, label: '取件方式', prop: 'part_removal_action', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false, formatLabel: enumFormatter(partRemovalActionOptions) },
   { visible: false, label: '开模行程[mm]', prop: 'recommended_opening_stroke', minWidth: 130, align: 'center', sortable: false, tooltip: false, filterable: false },
   { visible: false, label: '流道分离距离[mm]', prop: 'runner_separation_distance', minWidth: 150, align: 'center', sortable: false, tooltip: false, filterable: false },
-  { visible: false, label: '吊装类型', prop: 'handling_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false },
+  { visible: false, label: '吊装类型', prop: 'handling_type', minWidth: 110, align: 'center', sortable: false, tooltip: false, filterable: false, formatLabel: enumFormatter(liftingTypeOptions) },
   // 尺寸列（默认隐藏）
   { visible: false, label: '模具长度[mm]', prop: 'mold_length', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
   { visible: false, label: '模具宽度[mm]', prop: 'mold_width', minWidth: 120, align: 'center', sortable: true, tooltip: false, filterable: false },
@@ -204,6 +269,20 @@ function goCreate() {
 
 function goEdit(row: any) {
   router.push(`/mold/${row.id}/edit`)
+}
+
+/** 导出单个模具详情（与导入模板同构，可改后回导） */
+async function exportMold(row: any) {
+  await exportMoldExcel(row.id, row.mold_no)
+}
+
+/** 批量导出：选中则导出选中的，未选中则导出全部（一张宽表，可改后回导） */
+async function exportMoldsBatch() {
+  const ids = selected_rows.value.map((r) => r.id)
+  const ok = await exportMoldsBatchExcel(ids.length > 0 ? ids : undefined)
+  if (ok) {
+    ElMessage.success(ids.length > 0 ? `已导出 ${ids.length} 套模具` : '已导出全部模具')
+  }
 }
 
 async function deleteMold(row: any) {

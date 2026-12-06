@@ -161,14 +161,14 @@ function refreshView() {
 // 操作
 
 function toAddAuxiliary() {
-  if (!hasPermission('add_auxiliary')) {
+  if (!hasPermission('create_auxiliary')) {
     return ElMessage.warning('无添加辅助装置权限')
   }
   router.push('/equipment/auxiliary/new')
 }
 
 function updateAuxiliary(row: any) {
-  if (!hasPermission('review_auxiliary')) {
+  if (!hasPermission('view_auxiliary')) {
     return ElMessage.warning('无该辅助装置详细信息的查看权限')
   }
   router.push(`/equipment/auxiliary/${row.id}/edit`)

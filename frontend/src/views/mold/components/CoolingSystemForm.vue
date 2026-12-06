@@ -45,6 +45,7 @@ import { groupIntoRows } from '@/utils/form-layout'
 import type { FormItem } from '@/utils/form-types'
 import {
   coolingTypeOptions,
+  coolingLayoutOptions,
   coolingChannelDiameterOptions,
   coolingFittingTypeOptions,
 } from '@/constants/mold-const'
@@ -65,19 +66,25 @@ const formRef = ref<FormInstance>()
 const formItems: FormItem[] = [
   // --- 型腔（定模） ---
   { label: '前模（定模）', type: 'divider' },
-  { label: '型腔冷却类型', prop: 'cooling_cavity_type', type: 'select', options: coolingTypeOptions },
+  { label: '型腔冷却类型', prop: 'cooling_cavity_type', type: 'select', options: coolingTypeOptions, allowCreate: false },
   { label: '冷却回路数量', prop: 'cooling_cavity_circuit_count', type: 'integer', unit: '组' },
+  { label: '冷却布局', prop: 'cooling_cavity_layout', type: 'select', options: coolingLayoutOptions, allowCreate: false },
   { label: '冷却管道直径', prop: 'cooling_cavity_pipe_diameter', type: 'number-select', unit: 'mm', options: coolingChannelDiameterOptions },
-  { label: '水路接口类型', prop: 'cooling_cavity_fitting_type', type: 'select', options: coolingFittingTypeOptions },
+  { label: '水路接口类型', prop: 'cooling_cavity_fitting_type', type: 'select', options: coolingFittingTypeOptions, allowCreate: false },
   { label: '水路接口数量', prop: 'cooling_cavity_fitting_count', type: 'integer', unit: '个' },
+  { label: '接口标签', prop: 'cooling_cavity_fitting_labels', type: 'input', placeholder: '如：C1,C2,C3' },
+  { label: '水嘴密封方式', prop: 'cooling_cavity_fitting_seal_method', type: 'input' },
 
   // --- 型芯（动模） ---
   { label: '后模（动模）', type: 'divider' },
-  { label: '型芯冷却类型', prop: 'cooling_core_type', type: 'select', options: coolingTypeOptions },
+  { label: '型芯冷却类型', prop: 'cooling_core_type', type: 'select', options: coolingTypeOptions, allowCreate: false },
   { label: '冷却回路数量', prop: 'cooling_core_circuit_count', type: 'integer', unit: '组' },
+  { label: '冷却布局', prop: 'cooling_core_layout', type: 'select', options: coolingLayoutOptions, allowCreate: false },
   { label: '冷却管道直径', prop: 'cooling_core_pipe_diameter', type: 'number-select', unit: 'mm', options: coolingChannelDiameterOptions },
-  { label: '水路接口类型', prop: 'cooling_core_fitting_type', type: 'select', options: coolingFittingTypeOptions },
+  { label: '水路接口类型', prop: 'cooling_core_fitting_type', type: 'select', options: coolingFittingTypeOptions, allowCreate: false },
   { label: '水路接口数量', prop: 'cooling_core_fitting_count', type: 'integer', unit: '个' },
+  { label: '接口标签', prop: 'cooling_core_fitting_labels', type: 'input', placeholder: '如：C1,C2,C3' },
+  { label: '水嘴密封方式', prop: 'cooling_core_fitting_seal_method', type: 'input' },
 ]
 
 // 自动分行（4 列布局，divider 自动占满一行）
