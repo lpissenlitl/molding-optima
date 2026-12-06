@@ -473,7 +473,7 @@ L172  make_perm("查看试模成本", "review_standard_list", parent_code="trail
 2. 跑一轮真实流量 / 回归，看日志里 `[RBAC 影子模式]` 出现的用户与接口；
 3. 按日志补齐权限码（缺口回填到 `PERMISSIONS` 常量 + 角色授权）；
 4. 确认日志干净后，把开关置 `True`；
-5. 开关置 `True` 必须在 CI 里加一条「开关开启 ⇒ 无权用户 403」的护栏，防止后续重构把装饰器摘掉。
+5. 开关置 `True` 必须在闸门里加一条「开关开启 ⇒ 无权用户 403」的护栏，防止后续重构把装饰器摘掉。
 
 ---
 
@@ -776,17 +776,20 @@ L172  make_perm("查看试模成本", "review_standard_list", parent_code="trail
 
 ---
 
-## 七、与本批次（CI 闸门）的关系
+## 七、与本批次（闸门）的关系
 
-CI 闸门已落地（后端 `backend-ci.yml` + 前端 `frontend-ci.yml`），**RBAC 是独立的一批**，两者不冲突：
+闸门能力已落地，但**外壳已换**（2026-12-06 决策）：原 `.github/workflows/` 下的 CI 在当前工作方式（不推 PR）下**永不触发** ⇒ 已删除，检查项搬成本地脚本（后端 `backend/tests/run_gates.py` + 前端 `frontend/scripts/run_gates.mjs`）。**RBAC 是独立的一批**，两者不冲突：
 
-- CI 闸门保证"改坏了会红"
+- 闸门保证"改坏了会红"（**靠人触发** —— 改完代码记得跑一次）
 - RBAC 保证"越权访问会 403"
 
-RBAC 落地后，**建议在 CI 里补一条 RBAC 护栏**（如 `verify_rbac_guard.py`）：
+RBAC 落地后，**建议在闸门里补一条 RBAC 护栏**（如 `verify_rbac_guard.py`）：
 断言"普通用户调删除接口 ⇒ 403"，防止后续重构把装饰器摘掉。
+（护栏脚本放在 `backend/tests/guards/` 下、命名成 `verify_*.py` 即会被
+`run_gates.py` 自动收录 —— 护栏自带退出码、不被 pytest 收集。）
 
 > **批次 1 已覆盖的部分**：`backend/tests/pytest/test_rbac_permission.py` 已验证
-> 「装饰器机制有效」与「开关关闭时不限制权限」两件事（pytest 已被 `backend-ci.yml` 收录）。
+> 「装饰器机制有效」与「开关关闭时不限制权限」两件事（pytest 已被闸门的
+> `pytest tests process -q` 步骤收录）。
 > 仍缺的是**接线后**的端到端护栏（某个具体业务接口在有权/无权下的对照），
 > 该护栏随**批次 3 接线**一并补，此时才有真实的业务接口可打。

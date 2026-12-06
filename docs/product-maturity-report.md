@@ -4,7 +4,7 @@
 > **评估基线**：已提交 `main` 分支 `7a76e17`（2026-12-06，本轮 5 个 commit：RBAC → Excel 导入 → CI 闸门 → 前端 → 本文档）。**工作区已清空** —— 本报告此前标注的「工作区未提交」内容（Excel 导入链路、CI 闸门、RBAC 批次 1/2a/2b）**现已全部入库**，「尚未入库、随时可能丢失」的提示已解除。
 > **评估方法**：静态代码/配置/文档核对 + 目录级资产盘点。**未执行压测、未做浏览器实测、未做渗透测试**（局限见 §七）。
 > **结论口径**：本报告只陈述「代码与配置里有什么 / 没有什么」。凡涉及取舍与排期的条目均为**建议**，**未经拍板**，不得据此直接实施。
-> **最近一次回写**：2026-12-04 → 2026-12-06（两轮）。变化集中在 P0-1（CI 部分）、P0-4（清单与机制已完备，接线经决策暂缓）、P1-5（导入）；P1-1 因导入链路落地而**新增审计需求**；其余条目状态未变。
+> **最近一次回写**：2026-12-04 → 2026-12-06（两轮）。变化集中在 P0-1（闸门部分）、P0-4（清单与机制已完备，接线经决策暂缓）、P1-5（导入）；P1-1 因导入链路落地而**新增审计需求**；其余条目状态未变。
 
 ---
 
@@ -74,7 +74,7 @@
 - **文档治理有口径**：`docs/README.md` 确立「每模块一份实时文档 + 过时文档归档」，`docs/archive/` 存 17 份历史稿；
 - **算法分层有红线**：L1 推理 / L2 裁决 / L3 落地 / L4 校验 的边界写在 `process/services/optimize_chain/__init__.py`，并明确「L2–L4 不是算法、不得被算法包反向依赖」；
 - **算法侧回归网不薄**：`backend/tests/pytest/` 64 个测试文件 + `algorithms/expert/tests/` 10 个 smoke 脚本 + `tests/guards/` 7 个护栏脚本，覆盖口径一致性、越限守卫、移植换算、轮次回执、零落地拦截等；
-- **CI 闸门已就位**（已入库，2026-12-06）：`.github/workflows/backend-ci.yml`（MySQL 8.0 service → 迁移 → `manage.py check` → `makemigrations --check` 迁移漂移闸门 → 播种 → `pytest` → 7 个护栏脚本退出码）与 `.github/workflows/frontend-ci.yml`（`npm ci` → type-check → lint → build）；后端走独立的 `_moldx.ci_settings`，不污染生产配置；
+- **闸门能力保留、外壳已去掉**（2026-12-06 决策）：原 `.github/workflows/` 两套 workflow 只在 `pull_request` / `workflow_dispatch` 触发 ⇒ 当前工作方式（不推 PR）下**永不执行**，留着只制造「CI 绿的 = 验过了」的错觉 ⇒ **已删除**；检查项原样搬成本地闸门脚本 —— 后端 `backend/tests/run_gates.py`（`manage.py check` → `makemigrations --check` 迁移漂移闸门 → `pytest tests process -q` → 7 个护栏脚本退出码）、前端 `frontend/scripts/run_gates.mjs`（lint → build 含类型检查）；**代价是闸门靠人触发**；
 - **依赖管理规范**：`pip-tools` 双文件（`requirements.in` + lock `requirements.txt`）；
 - **多租户基础字段齐备**：业务模型继承 `BusinessBaseModel`（company + organization），`SoftDeleteManager` 提供软删与恢复；
 - **统一响应与异常**：中间件统一封装 `{status,msg,timestamp,data}`，业务异常与内部异常分流（`extensions/middlewares.py`）；
@@ -91,13 +91,13 @@
 |---|---|---|
 | 产品功能闭环 | **4.0** | 主链路闭环完整（设参→调机→归档→移植→规则挖掘审核）+ 主数据 Excel 导入闭环已落地；仍缺站内通知、报表深化、用户侧文档 |
 | 算法资产与知识沉淀 | **3.5** | 规则库分层 + 可移植 + 版本血缘 + 挖掘审核闭环齐备；LLM 占位、挖掘算法未接入 Registry、置信度/lift 未进推理 |
-| 工程质量与交付 | **2.5** | 算法侧护栏强，双端 CI 闸门已落地；但无容器化与部署资产、前端零自动化测试、CI 未收进 `process/` 下的 5 个测试文件 |
+| 工程质量与交付 | **2.5** | 算法侧护栏强，双端闸门已落地为**本地脚本**（远端自动化按决策移除）；但无容器化与部署资产、前端零自动化测试、闸门**靠人触发** |
 | 安全基线 | **1.5** | 硬编码密钥 + `DEBUG=True` + CORS 全开 + 密码策略关闭；跨租户读写越权路径已在本轮修复并配护栏，但 P0-2 的生产配置基线整体未动 |
 | 多租户与权限（RBAC） | **2.0** | 租户字段与超管接管机制齐备、跨租户越权路径已修复；权限体系**已备齐**（99 条码 + 迁移脚本 + 23 例护栏 + 前端按钮级生效），但**接口级未接线**（经决策暂缓）、后端不拦截 ⇒ 风险未实质下降，评级不变 |
 | 可观测性与运维 | **1.5** | 有文件日志与降级专档；无请求链路日志、无指标与告警、health 不探活 DB、无备份恢复方案 |
 | 体验与交付物 | **2.0** | 组件库与样式体系统一；缺新手引导、错误边界、API 契约文档、用户手册 |
 | 商业化就绪度 | **1.5** | 多租户与接管机制具备基础；无 license、订阅、配额、数据隔离 SLA |
-| **综合** | **≈ 2.3** | **内部试用级 / 工程化演示级**，未达「可交付客户的生产级产品」（导入与 CI 两项已显著改善，工程化底座仍未闭合） |
+| **综合** | **≈ 2.3** | **内部试用级 / 工程化演示级**，未达「可交付客户的生产级产品」（主数据导入已显著改善，工程化底座仍未闭合） |
 
 **一句话结论**：**算法与业务闭环已经做得很扎实，短板几乎全部集中在「工程化、运维、安全」这三条传统软件工程线上。**
 当前形态适合「内部试用 + 算法验证」，不适合「交付客户 + 长期运维 + 多租户商业化」。
@@ -108,19 +108,20 @@
 
 ### P0 — 阻塞生产化，必须先做
 
-#### P0-1 无容器化、无部署资产（CI 部分 ✅ 已落地）
+#### P0-1 无容器化、无部署资产（闸门部分 ✅ 已落为本地脚本）
 
-> **当前状态（2026-12-06）**：建议 ①② **已实施并入库**；③④ **未动**。
-> - **已实施（后端 CI）**：`.github/workflows/backend-ci.yml` —— MySQL 8.0 service（health-cmd 等待）→ `manage.py migrate` → `manage.py check` → `makemigrations --check --dry-run`（**迁移漂移闸门**）→ 播种（`init_platform` / `init_rule_keyword*` / `init_method` / `init_portable_rules` / `init_expert_rules` / `init_demo` / `init_demo_process`）→ `pytest tests -q` → 7 个 `tests/guards/verify_*.py` **逐个执行并检查退出码**；配置走独立的 `backend/_moldx/ci_settings.py`，**不改** `_moldx.settings`。
-> - **已实施（前端 CI）**：`.github/workflows/frontend-ci.yml` —— `npm ci`（锁文件精确安装）→ `type-check` → `lint`（**只卡 error**，warning 不阻断）→ `build`。
-> - **已实施（清理）**：`frontend/.circleci/config.yml`（模板残留，实际跑不起来）**已删除**。
-> - **遗留缺口 ①**：CI 的 pytest 步骤是 `pytest tests -q`，**收不到 `backend/process/algorithms/fuzzy/` 下的 5 个测试文件**（`fuzzy_core/tests/` 3 + `library/tests/` 1 + `library/files/tests/` 1）⇒ 该批模糊推理测试**不在闸门内**。
+> **当前状态（2026-12-06）**：建议 ① **已实施**（覆盖缺口已补）；②③ **未动**。
+> - **已实施（后端闸门）**：`backend/tests/run_gates.py` —— `manage.py check` → `makemigrations --check --dry-run`（**迁移漂移闸门**）→ `pytest tests process -q` → 7 个 `tests/guards/verify_*.py` **逐个执行并检查退出码**；支持 `--only` / `--skip` / `--settings` / `--fail-fast`。
+> - **已实施（前端闸门）**：`frontend/scripts/run_gates.mjs` —— `lint`（**只卡 error**，warning 不阻断）→ `build`（含 `vue-tsc` 类型检查）。
+> - **已实施（清理）**：`frontend/.circleci/config.yml`（模板残留，实际跑不起来）**已删除**；`.github/workflows/{backend,frontend}-ci.yml`（只在 `pull_request` / `workflow_dispatch` 触发 ⇒ 当前工作方式下**永不执行**）**已删除**。
+> - **已补（覆盖缺口）**：原 CI 的 pytest 步骤是 `pytest tests -q`，**收不到 `backend/process/algorithms/fuzzy/` 下的 6 个测试文件** ⇒ 现已改为 `pytest tests process -q`，该批模糊推理测试**已入闸门**。
+> - **遗留缺口 ①（代价）**：闸门**靠人触发**（无 push/PR 自动执行）—— 这是主动取舍，不是能力缺失。
 
 - **现象（容器化与部署资产部分）**：仓库内无 `Dockerfile`、无 `docker-compose`、无 shell 部署脚本、无 nginx/uwsgi 配置。
-- **证据**：`.github/workflows/{backend,frontend}-ci.yml`、`backend/_moldx/ci_settings.py`；`backend/process/algorithms/fuzzy/fuzzy_core/tests/`、`.../library/tests/`、`.../library/files/tests/`（5 个未被 CI 收集的测试文件）；仓库根与 `backend/` 目录清单无任何容器 / 部署文件。
-- **影响**：算法口径已有自动闸门（`backend/tests/pytest/` 下 64 个 pytest 文件 + 7 个护栏脚本进 CI；`algorithms/expert/tests/` 的 10 个 smoke 脚本仍靠人肉执行），但**新环境部署仍靠口口相传**、发布无回滚路径；闸门对 `process/` 下的模糊推理测试覆盖不完整。
-- **建议**：① 把 pytest 步骤改为覆盖 `backend/` 下全部测试（如 `pytest tests process`）；② 双端镜像化（后端 Django + gunicorn/uwsgi，前端 nginx 静态托管 + 反代）；③ `docker compose up` 一条命令起全栈。
-- **验收**：CI 覆盖 `backend/` 全部测试文件；`docker compose up` 在空机器上得到可登录系统。
+- **证据**：`backend/tests/run_gates.py`、`frontend/scripts/run_gates.mjs`；`backend/process/algorithms/fuzzy/fuzzy_core/tests/`、`.../library/tests/`、`.../library/files/tests/`（6 个测试文件，已被闸门覆盖）；仓库根与 `backend/` 目录清单无任何容器 / 部署文件。
+- **影响**：算法口径已有自动闸门（`backend/tests/pytest/` 下 64 个 pytest 文件 + 7 个护栏脚本进闸门；`algorithms/expert/tests/` 的 10 个 smoke 脚本仍靠人肉执行），但**新环境部署仍靠口口相传**、发布无回滚路径；闸门**无自动触发**，改完代码忘跑等于没验。
+- **建议**：① 双端镜像化（后端 Django + gunicorn/uwsgi，前端 nginx 静态托管 + 反代）；② `docker compose up` 一条命令起全栈；③ 若将来改为推 PR / 多人协作，再把现有脚本搬回 GitHub Actions（脚本本身已是与 CI 无关的纯命令，搬迁成本极低）。
+- **验收**：`docker compose up` 在空机器上得到可登录系统。
 
 #### P0-2 生产安全基线缺失
 
@@ -151,7 +152,7 @@
 - **证据**：`backend/masterdata/services/{mold,polymer,injection,auxiliary,filler,project}_service.py`（各自的 `_get_*_by_id` / `get_*_info`）；`backend/masterdata/views/{molds,polymers,injections,auxiliaries,filllers,projects}.py`（GET 详情未传 `company_id`）；`backend/process/services/parameter_initialize.py`（入口适配取主数据）；`backend/process/services/condition.py:404-408`（创建工艺条件取主数据）；`backend/process/services/parameter.py:94-103`（`_get_parameter_by_id`）；`backend/process/views/processes.py:351-409`（参数列表 / 详情 / 树形端点）；`backend/process/services/condition.py`（14 处 `company_id: int = None` 签名）；`backend/identity/services/{user,role,company}_service.py`（各自的 `_get_*_by_id` / `batch_delete_*`）；`backend/masterdata/models/injection.py:242-249`（`InjectionUnit` 无 `company` 字段，归属仅靠 `machine` 外键）；`backend/process/services/parameter.py`（`resolve_lineage_source`）；`backend/filecenter/services/file_service.py`（`get_file_info` / `delete_file` vs 已带校验的 `download_file` / `get_file_list_by_business`）。
 - **影响**：多租户 SaaS 的**数据隔离红线被穿透**；其中「工艺参数按 id 直取」是**可改删他人数据**的写路径，严重度高于其余读路径；这是信任问题，不只是缺陷 —— 一旦被客户发现，交付与法务风险都很高。
 - **建议**：① 建立「租户可见性统一入口」（所有按 id 取数的 service 函数必须带 `company_id` 且强制过滤）；② 对全仓同类 `get_*_info(id)` 做一次横向排查（材料 / 设备 / 项目 / 工艺档案 / 规则库很可能同形）；③ 补越权回归护栏：用 A 租户 token 访问 B 租户资源必须 404/403。
-- **验收**：全仓 service 层「按 id 取数」函数 100% 带租户过滤；新增越权护栏用例并入 CI。
+- **验收**：全仓 service 层「按 id 取数」函数 100% 带租户过滤；新增越权护栏用例并入闸门。
 
 **本轮处置（已实施）**：
 
@@ -179,7 +180,7 @@
 > - **已完成（批次 2a · 清残留）**：删 90 条上游模板残留码 + 11 条注释死码；常量重复码（147 条 / 146 唯一）随残留段整段删除而消失 —— 「查看试模工时」因对应模块**从未实现**而**不补回**（补回等于造一个点进去是空的菜单）。
 > - **已完成（批次 2b · 常量重写 + 迁移）**：权限码规范为 `view_/create_/update_/delete_` 前缀 + 菜单码/操作码两层，**最终 99 条（23 菜单码 + 76 操作码）**；24 条改名映射 + 3 条废弃解绑；演示角色重设计（6 → 7 个角色 / 7 个演示账号）；迁移脚本 + 开发库幂等实测；**新增 23 例护栏**。
 > - **暂缓（批次 3 / 4 · 接线）**：后端接口级 `require_permission` 与前端路由级 `meta.permission` **均未接**；当前形态是「**管理可用、执行未强制**」—— 角色授权界面生效、前端**按钮级** `hasPermission` 生效（**8 个页面/组件**：列表页 5 + 表单页 3），但**后端不拦截**，直接调 API 仍可越权。
-> - **接线灰度步骤已备好**（草案 §6.2.6）：挂装饰器（开关仍 `False`）→ 跑一轮看 `[RBAC 影子模式]` 日志影响面 → 按日志补码 → 开关置 `True` → CI 补「无权 ⇒ 403」护栏。
+> - **接线灰度步骤已备好**（草案 §6.2.6）：挂装饰器（开关仍 `False`）→ 跑一轮看 `[RBAC 影子模式]` 日志影响面 → 按日志补码 → 开关置 `True` → 闸门补「无权 ⇒ 403」护栏。
 > - **仍待拍板**：D4（平台级资产 `promote_rule` 用权限码还是 `require_superuser`）、D5（权限码与「公司管理员」的关系，当前 `tenant_admin` 走 `all_active`）。
 
 - **现象（残留）**：后端**存在**完整的权限计算（`User.get_permissions()`：超管全量 / 租户管理员按公司层级 / 普通用户按角色累积 `RolePermission`），前端**存在** `hasPermission()` 工具 —— 但：
@@ -188,8 +189,8 @@
   - 权限码表（`backend/identity/const.py`）已按本产品业务重新定义（99 条），上游模板语义已清除 —— 该项**已修复**。
 - **证据**：`backend/identity/models/user.py:91-121`（`get_permissions`）、`:138`（`has_permission`）、`backend/identity/decorators.py`（`require_permission`）、`backend/_moldx/settings.py:164`（影子模式开关）、`backend/identity/const.py`（99 条权限码）、`docs/rbac-permission-draft.md`（批次 1/2a/2b 实施记录与接线方案）、`frontend/src/utils/permission.ts:8-26`（`hasPermission`）、`backend/process/views/processes.py`（全量 `require_login`）。
 - **影响**：「角色权限管理」页面当前是**可配置但执行未强制** —— 前端按钮禁用只是提示层，绕过前端直接调 API 即可越权。**影子模式的价值在于：接线前即可观测「哪些请求会被拦」，但它不能替代拦截本身**（用户已权衡后决定暂缓接线，风险已知）。
-- **建议**：① **D4 / D5 口径拍板**（§六 第 1 条）；② 业务上真需要区分角色时，按 §6.2.6 的五步灰度**先接后端接口级**（收益最大、风险可控）→ 再接前端菜单级；③ 接线时同步在 CI 补一条「无权用户 ⇒ 403」的护栏，防止后续重构把装饰器摘掉。
-- **验收**：越权调用被后端拒绝（且 `RBAC_ENFORCEMENT_ENABLED = True`）；权限矩阵护栏测试进 CI。
+- **建议**：① **D4 / D5 口径拍板**（§六 第 1 条）；② 业务上真需要区分角色时，按 §6.2.6 的五步灰度**先接后端接口级**（收益最大、风险可控）→ 再接前端菜单级；③ 接线时同步在闸门补一条「无权用户 ⇒ 403」的护栏，防止后续重构把装饰器摘掉。
+- **验收**：越权调用被后端拒绝（且 `RBAC_ENFORCEMENT_ENABLED = True`）；权限矩阵护栏测试进闸门。
 
 ### P1 — 影响交付与运营效率
 
@@ -222,7 +223,7 @@
 - **证据**：`frontend/package.json`（devDependencies 无任何测试框架）；`frontend/src/views/process/optimization/components/parameterTransform.ts`（349 行纯函数转换逻辑，**天然适合单测但无单测**）。
 - **影响**：调机链路的「参数 ↔ 建议 ↔ 轮次」映射改动只能靠人工点击验证，回归风险全压在操作者身上。
 - **建议**：① 引入 Vitest + `@vue/test-utils`，优先覆盖纯函数层（`parameterTransform.ts`、`tuning-status.ts`、`utils/*`）；② 引入 Playwright 覆盖三条主干 E2E（登录→建档→初始化→调机→归档→导出）。
-- **验收**：主干 E2E 进 CI，阻断合并。
+- **验收**：主干 E2E 进闸门，阻断交付。
 
 #### P1-5 数据导入能力（主数据已落地，其余实体仍缺）
 
@@ -269,7 +270,7 @@
 | P2-3 | **架构文档与代码状态漂移**：`architecture.md` §3.6 记「规则挖掘 = 占位、方法体未实现、无编排入口」，但代码里 Apriori 内核 466 行、service 三件套 1453 行、审核台前后端俱全、闭环命令齐备 | `architecture.md:226` vs `backend/process/algorithms/mining/core.py`、`backend/process/services/mining*.py` | **更新 §3.6 状态表** —— 文档漂移会让后续接手者误判进度 |
 | P2-4 | **挖掘指标未进推理**：Apriori 的 `lift` / `support` / `confidence` 不参与建议排序，`priority` 写死 1 且一词两用（排序键 + 权重乘数） | `docs/open-questions.md` Q11 已登记 | 按 Q11 拍板后落地；这是「挖掘出来的规则到底有多大用」的关键缺口 |
 | P2-5 | **API 契约无机器可读载体**：全仓无 OpenAPI / Swagger；接口契约只散落在 `docs/optimize.md` 等 Markdown | 全仓检索 `swagger`/`openapi`/`rest_framework` 零命中 | 用 `drf-spectacular` 或手写 OpenAPI YAML 导出，避免文档与实现漂移 |
-| P2-6 | **工程卫生（两项已修复）**：`.gitignore` 里 `*/migrations/0*.py` 规则**已移除**（改为「迁移必须入库」的注释说明，并有 CI 的 `makemigrations --check` 闸门兜底）；`process/engines/` 空目录占位**已删**（无代码引用）；原 `_dev_refs/` 临时脚本目录已不存在（现存 `backend/process/references/` 是 6 份**正式**方法论 md，不是临时脚本）—— 前两项为**工作区未提交** | `.gitignore:36-39`、`backend/process/engines/`（已不存在）、`backend/process/references/`（6 份 md） | 把 `backend/process/references/` 纳入 `docs/README.md` 的文档索引（避免与「参考代码快照」混淆） |
+| P2-6 | **工程卫生（两项已修复）**：`.gitignore` 里 `*/migrations/0*.py` 规则**已移除**（改为「迁移必须入库」的注释说明，并有闸门的 `makemigrations --check` 兜底）；`process/engines/` 空目录占位**已删**（无代码引用）；原 `_dev_refs/` 临时脚本目录已不存在（现存 `backend/process/references/` 是 6 份**正式**方法论 md，不是临时脚本）—— 前两项为**工作区未提交** | `.gitignore:36-39`、`backend/process/engines/`（已不存在）、`backend/process/references/`（6 份 md） | 把 `backend/process/references/` 纳入 `docs/README.md` 的文档索引（避免与「参考代码快照」混淆） |
 | P2-7 | **i18n / 时区 / 可访问性**：`USE_I18N=False`、`USE_TZ=False`（业务时间依赖 naive datetime）；前端无错误边界（无 `onErrorCaptured`）、仅 zh-CN 单语 | `backend/_moldx/settings.py:112,116`；`frontend/src/` 无 `onErrorCaptured` | 视客户结构决定是否多语；至少补前端全局错误边界与 `USE_TZ` 迁移评估 |
 | P2-8 | **性能与容量无基线**：算法引擎单文件 2577 行、`fuzzy/engine.py` 1593 行、`consistent_params.py` 1267 行；无压测基准、无慢查询索引评审、无缓存 | `backend/process/algorithms/expert/algorithm_engine.py` 等 | 上生产前做一次压测基线（初始化 / 优化 / 列表 / 导出四条主路径），并按结果做索引与缓存优化 |
 
@@ -281,15 +282,15 @@
 
 **目标**：从「内部可用」跨到「可交付客户、可承受真实流量」。
 
-**当前推进位置**：`1.2`（P0-3 租户隔离）**已完成并配 10 组护栏**；`1.5` 的**①（CI 闸门）已完成**；`1.3`（RBAC）的**清单 / 机制 / 迁移 / 护栏已全部做完**（批次 1/2a/2b），**接线批次 3/4 经决策暂缓**（非遗漏）。⇒ 阶段一剩余可动的只剩 `1.1` 安全基线与 `1.4` 审计写入 —— 理由见本节末「下一步重点建议」。
+**当前推进位置**：`1.2`（P0-3 租户隔离）**已完成并配 10 组护栏**；`1.5` 的**①（闸门）已完成**（已落为本地脚本，远端自动化按决策移除）；`1.3`（RBAC）的**清单 / 机制 / 迁移 / 护栏已全部做完**（批次 1/2a/2b），**接线批次 3/4 经决策暂缓**（非遗漏）。⇒ 阶段一剩余可动的只剩 `1.1` 安全基线与 `1.4` 审计写入 —— 理由见本节末「下一步重点建议」。
 
 | 批次 | 内容 | 验收 |
 |---|---|---|
 | 1.1 | 安全基线（P0-2）：密钥外置、`DEBUG` 分环境、域名白名单、CORS 收敛、密码策略 | 生产 profile 下无明文凭据 |
-| 1.2 | 租户隔离修复（P0-3）+ 全仓按 id 取数横向排查 + 越权护栏 | 越权用例全部拒绝并入 CI（P0-3 加固已落地并配 10 组护栏；横向排查已收尾，无剩余漏点） |
+| 1.2 | 租户隔离修复（P0-3）+ 全仓按 id 取数横向排查 + 越权护栏 | 越权用例全部拒绝并入闸门（P0-3 加固已落地并配 10 组护栏；横向排查已收尾，无剩余漏点） |
 | 1.3 | RBAC 后端落地（P0-4）：权限码清单 + `require_permission` + 矩阵单测 | **清单 / 机制 / 迁移 / 护栏已全做完**（99 条码 + 23 例新护栏 + 7 角色重设计）；越权调用被拒需**接线**（批次 3/4，**经决策暂缓** —— 等业务上真需要区分角色时再接，步骤已备好） |
 | 1.4 | 审计写入（P1-1） | 关键操作可追溯 |
-| 1.5 | CI + 镜像化（P0-1） | 提交自动检查（**CI 已落地**，待补 `process/` 下 5 个测试文件的覆盖）；`docker compose up` 起全栈（**未做**） |
+| 1.5 | 闸门 + 镜像化（P0-1） | 提交自动检查（**闸门已落为本地脚本**，`process/` 下 6 个测试文件已覆盖；远端自动化按决策移除）；`docker compose up` 起全栈（**未做**） |
 
 ### 阶段二 · 交付与运营（建议 3~4 周）
 
@@ -321,8 +322,8 @@
 **为什么是它**：
 
 1. **它是唯一的生产硬门槛**：其余缺口都可以「先内部用着」，而 `DEBUG=True` + 硬编码 `SECRET_KEY` + `ALLOWED_HOSTS=["*"]` + CORS 全开 + 密码策略关闭 —— 客户第一次做安全扫描就会全部命中，**这一条挡住的是「能不能交付」而不是「好不好用」**。
-2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、密码策略启用、`SecurityMiddleware` 补齐 **四项零外部依赖**，现在做不返工。项目里已有现成范式 —— `backend/_moldx/ci_settings.py` 证明了「独立配置模块 + 只覆盖差异项」这条路走得通，且该文件注释里已写明：生产配置外置「**不在 CI 闸门这一批里做**」，即**它就是下一批**。
-3. **它紧邻已落地的东西**：CI 闸门已就位、导入链路已就位，现在补安全基线能一次把「可交付性」的地基填平；而审计（`1.4`）放在其后，能复用同一批中间件钩子。
+2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、密码策略启用、`SecurityMiddleware` 补齐 **四项零外部依赖**，现在做不返工。项目里已有现成范式 —— `backend/_moldx/ci_settings.py` 证明了「独立配置模块 + 只覆盖差异项」这条路走得通（它当前虽已无自动引用方，但正是这个范式的**可运行样例**）⇒ 生产配置外置可以直接照此套路做。
+3. **它紧邻已落地的东西**：闸门已就位（本地脚本）、导入链路已就位，现在补安全基线能一次把「可交付性」的地基填平；而审计（`1.4`）放在其后，能复用同一批中间件钩子。
 
 **紧接着做 `1.4` —— P1-1 审计写入（且有一个由近期变更新产生的理由）**：Excel 导入是**新增的高危批量写入通道**（一次可写入成百上千条主数据），而 `OperationLog` 仍**零写入点** ⇒ 现状是「谁的账号导了 500 条数据」**不可追溯**。这个缺口不是凭空找的活，而是**导入链路落地后新产生的暴露面**。
 
@@ -355,8 +356,8 @@
 - **未做浏览器实测**：UI 可用性、响应式适配、可访问性、加载性能均未验证；
 - **未做压测**：并发下的初始化 / 优化 / 导出耗时未知；
 - **未做渗透测试**：P0-3 / P0-4 为代码走查结论，实际攻击面可能更宽；
-- **已补跑测试套件**：本轮（P0-3 加固，含第二轮 identity 域 / 射台 / 血缘补记、第三轮 filecenter 文件域补记）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0（其中租户隔离护栏 10 组用例，另做过两次反向验证：临时还原旧逻辑后护栏如期报错，确认非假绿）。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；文件域落地改造后最新实跑全量 `pytest` —— **541 passed / 2 skipped**（新增归属枚举对齐、归档空间、HTTP 边界等护栏）；**2026-12-06 最新实跑 `pytest tests process -q` —— 911 passed / 2 skipped**（新增 Excel 导入链路、RBAC 机制、跨端词表对齐等测试），7 个护栏脚本仍全 0；
-- **CI 闸门的覆盖边界（2026-12-06 新增）**：`.github/workflows/backend-ci.yml` 的 pytest 步骤为 `pytest tests -q`，**收不到 `backend/process/algorithms/fuzzy/` 下的 5 个测试文件**（`fuzzy_core/tests/test_inference_gates.py`、`test_macros.py`、`test_nets.py`、`library/tests/test_visibility.py`、`library/files/tests/test_file_source.py`）⇒ 闸门当前**未覆盖**这批模糊推理测试 —— 这是「CI 已落地」与「CI 已闭环」之间的差额；
+- **已补跑测试套件**：本轮（P0-3 加固，含第二轮 identity 域 / 射台 / 血缘补记、第三轮 filecenter 文件域补记）实跑全量 `pytest` —— **456 passed / 2 skipped**；7 个 `tests/guards/verify_*.py` 护栏脚本退出码全 0（其中租户隔离护栏 10 组用例，另做过两次反向验证：临时还原旧逻辑后护栏如期报错，确认非假绿）。报告其余结论仍以静态走查为准，未做压测 / 浏览器实测 / 渗透测试；文件域落地改造后最新实跑全量 `pytest` —— **541 passed / 2 skipped**（新增归属枚举对齐、归档空间、HTTP 边界等护栏）；**2026-12-06 最新实跑 `pytest tests process -q` —— 919 passed / 2 skipped**（新增 Excel 导入链路、RBAC 机制、跨端词表对齐、模糊推理转换层口径一致性等测试），7 个护栏脚本仍全 0；
+- **闸门的覆盖边界（2026-12-06 更新）**：闸门已从远端 workflow 降级为**本地脚本**（`backend/tests/run_gates.py`），pytest 步骤为 `pytest tests process -q` ⇒ **已覆盖** `backend/process/algorithms/fuzzy/` 下的 6 个测试文件（`fuzzy_core/tests/` 3 + `library/tests/` 2 + `library/files/tests/` 1）—— 覆盖缺口已补；**代价**是闸门靠人触发；
 - **入库状态（2026-12-06 更新）**：本报告引用的**导入链路、CI 闸门、RBAC 批次 1/2a/2b** 原为**工作区未提交**状态（52 个已跟踪文件改动 + 30 个新增文件）⇒ **本轮已拆分为 5 个 commit 全部入库**（RBAC → Excel 导入 → CI 闸门 → 前端 → 文档），工作区丢失风险已解除；
 - **横向排查的边界**：本轮「按 id 取数」排查覆盖 service 层与 view 层的调用点；`condition.get_condition_with_history` / `update_condition_info` 为**全仓无调用的死代码**，未纳入改动（前者无租户过滤）—— 属历史遗留死路径，不影响当前运行，但不在「无剩余漏点」的保证范围内；
 - **未评估算法数值正确性**：仅评估「是否可交付、可运维」，不评估「算得准不准」；
@@ -385,8 +386,10 @@
 | 挖掘未入 Registry | `backend/process/algorithms/__init__.py:59-69` |
 | 导出能力 | `backend/reporting/urls.py`、`backend/reporting/services/list_export_service.py`、`process_export_service.py` |
 | 统计能力 | `backend/analytic/urls.py`、`backend/analytic/services/statistics.py` |
-| CI 闸门（已落地） | `.github/workflows/backend-ci.yml`、`.github/workflows/frontend-ci.yml`、`backend/_moldx/ci_settings.py` |
+| 闸门（已降级为本地脚本） | `backend/tests/run_gates.py`、`frontend/scripts/run_gates.mjs` |
+| 远端 CI（已删除） | `.github/workflows/backend-ci.yml`、`.github/workflows/frontend-ci.yml` —— **已删除**（在当前工作方式下永触发不到） |
 | CI 残留（已清理） | `frontend/.circleci/config.yml` —— **已删除**（已入库） |
+| 配置覆盖层范式（无自动引用方） | `backend/_moldx/ci_settings.py` —— 远端 CI 已删 ⇒ 无自动引用方；保留为「独立配置模块 + 只覆盖差异项」的**可运行样例**（安全基线改造会复用） |
 | 前端无测试框架 | `frontend/package.json`（devDependencies） |
 | 测试资产规模 | `backend/tests/pytest/`（64 文件）、`backend/process/algorithms/expert/tests/`（10 脚本）、`backend/tests/guards/`（7 脚本） |
 | Excel 导入框架（宽表引擎 + 各实体 spec/service） | `backend/masterdata/services/excel/`（`batch_excel_engine.py` + 模具 / 材料 / 填充物 / 注塑机四套 spec & service + `unique_key.py`）、`backend/masterdata/urls.py:14-49` |
@@ -398,4 +401,5 @@
 
 *报告生成：2026-12-04 · 基线 `382a8ea` · P0-3 加固实施至 `2cf6775`*
 *最近回写：2026-12-06 · 已提交基线 `7a76e17` 起共 5 个 commit（RBAC / Excel 导入 / CI 闸门 / 前端 / 本文档）· 工作区已清空*
+*再回写：2026-12-06 · 远端 CI 按决策移除，闸门降级为本地脚本（`backend/tests/run_gates.py` + `frontend/scripts/run_gates.mjs`）*
 *本文所有结论均基于上述可核对位置；口径变化后请同步更新对应位置。*

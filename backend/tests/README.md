@@ -10,6 +10,7 @@ backend/tests/
 ├── pytest/       # pytest 用例（test_*.py），pytest 自动收集
 ├── guards/       # 独立护栏脚本（verify_*.py）与一次性取证脚本（probe_*.py），pytest 不收集
 ├── fuzzy_kernel/ # 快照对拍工具
+├── run_gates.py  # 本地闸门（一条命令跑完全量检查）
 └── README.md
 ```
 
@@ -110,14 +111,32 @@ cd backend
 
 ---
 
-## 四、运行
+## 四、本地闸门（一条命令跑完全量检查）
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe tests\run_gates.py
+```
+
+依次跑：`manage.py check` → `makemigrations --check --dry-run`（**迁移漂移闸门**）→
+`pytest tests process -q` → 7 个 `tests/guards/verify_*.py`（逐个看退出码）。
+
+常用开关：`--only pytest` / `--skip guards` / `--fail-fast`。
+
+【注意】**pytest 步刻意不设 `DJANGO_SETTINGS_MODULE`**（见文末）；`manage.py` 与护栏步则需要它（要连库）。
+
+【注意】**原 `.github/workflows/` 已删除**：那套 workflow 只在 `pull_request` / `workflow_dispatch` 触发 ⇒ 当前工作方式下**永不执行**，留着只制造「CI 绿的 = 验过了」的错觉。检查项原样搬进了 `run_gates.py`（后端）与 `frontend/scripts/run_gates.mjs`（前端）。
+
+---
+
+## 五、单独跑某一项
 
 ```powershell
 cd backend
 set PYTHONPATH=.
 
-# 全部 pytest 用例
-..\.venv\Scripts\python.exe -m pytest tests -q
+# 全部 pytest 用例（**注意要带 process** —— 模糊推理的内核与转换层用例在那里）
+..\.venv\Scripts\python.exe -m pytest tests process -q
 
 # 单个文件
 ..\.venv\Scripts\python.exe -m pytest tests/pytest/test_qualified_flow.py -q
