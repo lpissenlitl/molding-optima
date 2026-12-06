@@ -125,12 +125,12 @@
 
 #### P0-2 生产安全基线缺失
 
-> **当前状态（2026-12-06）**：**本条主项未动** —— 下列现象逐项复核后全部成立。关联新增量有二：① `settings.RBAC_ENFORCEMENT_ENABLED`（默认 `False`，属 P0-4 的影子模式开关，不属本条范围）；② `backend/_moldx/ci_settings.py` 原有一处明文库凭据（`PASSWORD` 默认值 `123456`）—— **本轮已修**：改为 `CI_DB_PASSWORD` **缺失即报错**，不再有默认值落库。
+> **当前状态（2026-12-06）**：**本条主项未动** —— 下列现象逐项复核后全部成立。关联新增量有二：① `settings.RBAC_ENFORCEMENT_ENABLED`（默认 `False`，属 P0-4 的影子模式开关，不属本条范围）；② 原 `backend/_moldx/ci_settings.py` 有一处明文库凭据（`PASSWORD` 默认值 `123456`）—— **先修**为 `CI_DB_PASSWORD` **缺失即报错**（不再有默认值落库），后随远端 CI 一并删除 ⇒ 该处明文凭据已彻底消失。
 
 - **现象**：`backend/_moldx/settings.py` 处于纯开发态 —— `SECRET_KEY` 明文硬编码、`DEBUG = True`、`ALLOWED_HOSTS = ["*"]`、数据库 `root/123456` 明文、`CORS_ALLOW_ALL_ORIGINS = True` + `CORS_ALLOW_CREDENTIALS = True`、`AUTH_PASSWORD_VALIDATORS` 四条规则**全部被注释**、`MIDDLEWARE` 仅一项 `ApiMiddleware`（无 `SecurityMiddleware` / CSRF / 白名单 / 会话）。
-- **证据**：`backend/_moldx/settings.py:23,26,28,42-44,89-101,152-153`（`ci_settings.py` 已于本轮修复：`CI_DB_PASSWORD` 无默认值，缺失即报错）。
+- **证据**：`backend/_moldx/settings.py:23,26,28,42-44,89-101,152-153`（原 `ci_settings.py` 的明文库凭据已随该文件删除而消失；主 `settings.py` 的明文项仍在）。
 - **影响**：token 与 SECRET_KEY 可被预测/爆破；任意来源可带凭据跨域访问；弱口令可直接入库；`DEBUG=True` 泄露完整栈与配置。
-- **建议**：密钥与库凭据移出代码（配置注入或密钥管理）；`DEBUG` 随环境切换；`ALLOWED_HOSTS` 显式白名单；CORS 收敛到实际前端域名；启用密码强度校验；补 `SecurityMiddleware` 与安全响应头。（`ci_settings.py` 的明文默认值已在本轮先行修掉。）
+- **建议**：密钥与库凭据移出代码（配置注入或密钥管理）；`DEBUG` 随环境切换；`ALLOWED_HOSTS` 显式白名单；CORS 收敛到实际前端域名；启用密码强度校验；补 `SecurityMiddleware` 与安全响应头。（原 `ci_settings.py` 的明文默认值已随该文件删除而消失；主 `settings.py` 的明文项见上方证据行。）
 - **验收**：生产 profile 下 `DEBUG=False`、仓库内检索不到任何真实凭据、密码策略生效。
 
 #### P0-3 租户隔离存在越权读写路径（IDOR）—— ✅ 已修复（2026-12-04，三轮加固 + 10 组护栏）
@@ -322,7 +322,7 @@
 **为什么是它**：
 
 1. **它是唯一的生产硬门槛**：其余缺口都可以「先内部用着」，而 `DEBUG=True` + 硬编码 `SECRET_KEY` + `ALLOWED_HOSTS=["*"]` + CORS 全开 + 密码策略关闭 —— 客户第一次做安全扫描就会全部命中，**这一条挡住的是「能不能交付」而不是「好不好用」**。
-2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、密码策略启用、`SecurityMiddleware` 补齐 **四项零外部依赖**，现在做不返工。项目里已有现成范式 —— `backend/_moldx/ci_settings.py` 证明了「独立配置模块 + 只覆盖差异项」这条路走得通（它当前虽已无自动引用方，但正是这个范式的**可运行样例**）⇒ 生产配置外置可以直接照此套路做。
+2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、密码策略启用、`SecurityMiddleware` 补齐 **四项零外部依赖**，现在做不返工。项目里已有现成范式 —— 「独立配置模块 + 只覆盖差异项」这条路**已验证可行**（原 `backend/_moldx/ci_settings.py` 就是这个范式的样例：只覆盖连接参数、其余继承主 settings；它随远端 CI 一并删除，但**模式本身不需重新设计**）⇒ 生产配置外置照此套路做即可。
 3. **它紧邻已落地的东西**：闸门已就位（本地脚本）、导入链路已就位，现在补安全基线能一次把「可交付性」的地基填平；而审计（`1.4`）放在其后，能复用同一批中间件钩子。
 
 **紧接着做 `1.4` —— P1-1 审计写入（且有一个由近期变更新产生的理由）**：Excel 导入是**新增的高危批量写入通道**（一次可写入成百上千条主数据），而 `OperationLog` 仍**零写入点** ⇒ 现状是「谁的账号导了 500 条数据」**不可追溯**。这个缺口不是凭空找的活，而是**导入链路落地后新产生的暴露面**。
@@ -389,7 +389,7 @@
 | 闸门（已降级为本地脚本） | `backend/tests/run_gates.py`、`frontend/scripts/run_gates.mjs` |
 | 远端 CI（已删除） | `.github/workflows/backend-ci.yml`、`.github/workflows/frontend-ci.yml` —— **已删除**（在当前工作方式下永触发不到） |
 | CI 残留（已清理） | `frontend/.circleci/config.yml` —— **已删除**（已入库） |
-| 配置覆盖层范式（无自动引用方） | `backend/_moldx/ci_settings.py` —— 远端 CI 已删 ⇒ 无自动引用方；保留为「独立配置模块 + 只覆盖差异项」的**可运行样例**（安全基线改造会复用） |
+| 远端 CI 附属配置（已删除） | `backend/_moldx/ci_settings.py` —— 随远端 CI 一并删除（曾含明文库凭据默认值，先改为必填环境变量、后删除） |
 | 前端无测试框架 | `frontend/package.json`（devDependencies） |
 | 测试资产规模 | `backend/tests/pytest/`（64 文件）、`backend/process/algorithms/expert/tests/`（10 脚本）、`backend/tests/guards/`（7 脚本） |
 | Excel 导入框架（宽表引擎 + 各实体 spec/service） | `backend/masterdata/services/excel/`（`batch_excel_engine.py` + 模具 / 材料 / 填充物 / 注塑机四套 spec & service + `unique_key.py`）、`backend/masterdata/urls.py:14-49` |
@@ -401,5 +401,5 @@
 
 *报告生成：2026-12-04 · 基线 `382a8ea` · P0-3 加固实施至 `2cf6775`*
 *最近回写：2026-12-06 · 已提交基线 `7a76e17` 起共 5 个 commit（RBAC / Excel 导入 / CI 闸门 / 前端 / 本文档）· 工作区已清空*
-*再回写：2026-12-06 · 远端 CI 按决策移除，闸门降级为本地脚本（`backend/tests/run_gates.py` + `frontend/scripts/run_gates.mjs`）*
+*再回写：2026-12-06 · 远端 CI 按决策移除，闸门降级为本地脚本（`backend/tests/run_gates.py` + `frontend/scripts/run_gates.mjs`）；`backend/_moldx/ci_settings.py` 一并删除*
 *本文所有结论均基于上述可核对位置；口径变化后请同步更新对应位置。*
