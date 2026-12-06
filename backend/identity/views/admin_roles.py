@@ -2,6 +2,7 @@ from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
 from extensions.views import BaseView, PaginationResponse
 from extensions.schemas import BatchDeleteSchema
+from identity.audit import audit_action
 from identity.schemas import (
     RoleSchema, 
     RoleListSchema, 
@@ -19,6 +20,7 @@ class AdminRoleDetailView(BaseView):
             role_id=role_id, company_id=request.user.company_id
         )
     
+    @method_decorator(audit_action("update", "role"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(RoleSchema))
     def put(self, request, role_id, cleaned_data):
@@ -26,6 +28,7 @@ class AdminRoleDetailView(BaseView):
             role_id=role_id, company_id=request.user.company_id, **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "role"))
     @method_decorator(require_admin)
     def delete(self, request, role_id):
         return role_service.delete_role(
@@ -45,6 +48,7 @@ class AdminRoleListView(BaseView):
         )
         return PaginationResponse(total, items)
     
+    @method_decorator(audit_action("create", "role"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(RoleSchema))
     def post(self, request, cleaned_data):
@@ -54,6 +58,7 @@ class AdminRoleListView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "role"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -65,6 +70,7 @@ class AdminRoleListView(BaseView):
 
 class AdminRoleEnableView(BaseView):
     
+    @method_decorator(audit_action("update", "role", description="启用角色"))
     @method_decorator(require_admin)
     def put(self, request, role_id):
         """启用角色。"""
@@ -75,6 +81,7 @@ class AdminRoleEnableView(BaseView):
 
 class AdminRoleDisableView(BaseView):
     
+    @method_decorator(audit_action("update", "role", description="禁用角色"))
     @method_decorator(require_admin)
     def put(self, request, role_id):
         """禁用角色。"""

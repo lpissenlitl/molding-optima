@@ -8,6 +8,7 @@ from extensions.decorators import validate_parameters
 from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT, ERROR_REQUIRED_FIELD
 from extensions.schemas import BatchDeleteSchema
 from extensions.views import BaseView, PaginationResponse
+from identity.audit import audit_action
 from identity.decorators import require_login
 from masterdata import utils as masterdata_utils
 from masterdata.models import Mold
@@ -30,6 +31,7 @@ class MoldDetailView(BaseView):
             mold_id=mold_id
         )
     
+    @method_decorator(audit_action("update", "mold"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(MoldSchema, exclude_unset=True))
     def put(self, request, mold_id, cleaned_data):
@@ -44,6 +46,7 @@ class MoldDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "mold"))
     @method_decorator(require_login)
     def delete(self, request, mold_id):
         """删除模具信息。"""
@@ -55,6 +58,7 @@ class MoldDetailView(BaseView):
 
 class MoldListView(BaseView):
 
+    @method_decorator(audit_action("create", "mold"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(MoldSchema))
     def post(self, request, cleaned_data):
@@ -74,6 +78,7 @@ class MoldListView(BaseView):
         )
         return PaginationResponse(total, results)
 
+    @method_decorator(audit_action("delete", "mold"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -119,6 +124,7 @@ class MoldImportTemplateView(BaseView):
 class MoldExportView(BaseView):
     """导出单个模具详情（Excel，与导入模板同构，可改后回导）。"""
 
+    @method_decorator(audit_action("export", "mold", description="导出单个模具详情（Excel）"))
     @method_decorator(require_login)
     def get(self, request, mold_id):
         mold_data = mold_service.get_mold_info(
@@ -182,6 +188,7 @@ class MoldImportValidateView(BaseView):
 class MoldImportCommitView(BaseView):
     """确认导入：重新解析暂存文件 → 事务入库。"""
 
+    @method_decorator(audit_action("import", "mold", description="Excel 导入确认入库"))
     @method_decorator(require_login)
     def post(self, request):
         import_id = str(request.DATA.get("import_id") or "").strip()
@@ -250,6 +257,7 @@ class MoldBatchImportTemplateView(BaseView):
 class MoldBatchExportView(BaseView):
     """批量导出模具（一张宽表，与批量模板同构，可改后原样导回）。"""
 
+    @method_decorator(audit_action("export", "mold", description="批量导出模具（宽表 Excel）"))
     @method_decorator(require_login)
     def get(self, request):
         mold_data_list = [
@@ -316,6 +324,7 @@ class MoldBatchImportValidateView(BaseView):
 class MoldBatchImportCommitView(BaseView):
     """确认批量导入：重新解析暂存文件 → 事务入库。"""
 
+    @method_decorator(audit_action("import", "mold", description="批量 Excel 导入确认入库"))
     @method_decorator(require_login)
     def post(self, request):
         import_id = str(request.DATA.get("import_id") or "").strip()

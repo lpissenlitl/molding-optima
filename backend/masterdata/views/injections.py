@@ -7,6 +7,7 @@ from extensions.schemas import BatchDeleteSchema
 from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
 from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT, ERROR_REQUIRED_FIELD
+from identity.audit import audit_action
 from identity.decorators import require_login
 from masterdata import utils as masterdata_utils
 from masterdata.models import InjectionMoldingMachine
@@ -25,6 +26,7 @@ class InjectionMachineDetailView(BaseView):
             injection_machine_id=injection_machine_id
         )
 
+    @method_decorator(audit_action("update", "injection_machine"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(InjectionMoldingMachineSchema))
     def put(self, request, injection_machine_id, cleaned_data):
@@ -35,6 +37,7 @@ class InjectionMachineDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "injection_machine"))
     @method_decorator(require_login)
     def delete(self, request, injection_machine_id):
         """删除注塑机。"""
@@ -46,6 +49,7 @@ class InjectionMachineDetailView(BaseView):
 
 class InjectionMachineListView(BaseView):
     
+    @method_decorator(audit_action("create", "injection_machine"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(InjectionMoldingMachineSchema))
     def post(self, request, cleaned_data):
@@ -66,6 +70,7 @@ class InjectionMachineListView(BaseView):
         )
         return PaginationResponse(total, items)
     
+    @method_decorator(audit_action("delete", "injection_machine"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -109,6 +114,7 @@ class InjectionMachineImportTemplateView(BaseView):
 class InjectionMachineExportView(BaseView):
     """导出注塑机（宽表，与导入模板同构，可改后原样导回）。"""
 
+    @method_decorator(audit_action("export", "injection_machine", description="批量导出注塑机（宽表 Excel）"))
     @method_decorator(require_login)
     def get(self, request):
         machine_data_list = [
@@ -179,6 +185,7 @@ class InjectionMachineImportValidateView(BaseView):
 class InjectionMachineImportCommitView(BaseView):
     """确认导入：重新解析暂存文件 → 事务入库。"""
 
+    @method_decorator(audit_action("import", "injection_machine", description="注塑机 Excel 导入确认入库"))
     @method_decorator(require_login)
     def post(self, request):
         import_id = str(request.DATA.get("import_id") or "").strip()

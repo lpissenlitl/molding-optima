@@ -13,10 +13,21 @@
 各段的设计原则与段间关系见对应段级块注释。
 rules / mining 段在 views/rules.py、views/mining.py。
 URL 路由见 process/urls.py。
+
+【操作审计】
+写库类端点均挂 ``audit_action``（落 ``OperationLog``），口径：
+- ``action`` 取值受限于 ``OperationLog.ACTION_CHOICES``（create/update/delete/...），
+  业务细分语义写在 ``description`` 里（如「审核通过」「调机归档」）。
+- ``target_type``：工艺条件/档案 = ``process_condition``；工艺参数 = ``process_parameter``；
+  试模评价 = ``tuning_record``。
+- **不记审计**的端点：只读端点（GET）与**纯推理不落库**的端点
+  （``AlgorithmsInitializeFromProvidedView`` 纯推理、``AlgorithmsTransplantView`` 纯换算）
+  —— 没有数据变更就没有可追的操作对象。
 """
 from django.utils.decorators import method_decorator
 from django.db import transaction
 
+from identity.audit import NO_TARGET, audit_action, result_description, result_field
 from identity.decorators import require_login
 from extensions.decorators import validate_parameters
 from extensions.views import BaseView, PaginationResponse
@@ -90,6 +101,7 @@ class ProcessRecordListView(BaseView):
         )
         return PaginationResponse(total=total, items=results)
 
+    @method_decorator(audit_action("create", "process_condition", description="录入工艺记录（建档）"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessConditionAndParameterSchema))
     def post(self, request, cleaned_data):
@@ -115,6 +127,14 @@ class ProcessRecordListView(BaseView):
             **cleaned_data,
         )
 
+    @method_decorator(
+        audit_action(
+            "delete",
+            "process_condition",
+            target_id=NO_TARGET,
+            description=result_description("批量删除工艺记录", unit="条"),
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessRecordBatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -150,6 +170,7 @@ class ProcessRecordDetailView(BaseView):
     def get(self, request, condition_id):
         return condition.get_condition_frontend(condition_id, company_id=request.user.company_id)
 
+    @method_decorator(audit_action("update", "process_condition", description="修改工艺记录（条件 + 当前使用版参数）"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessConditionAndParameterSchema))
     def put(self, request, condition_id, cleaned_data):
@@ -169,6 +190,7 @@ class ProcessRecordDetailView(BaseView):
             company_id=request.user.company_id,
         )
 
+    @method_decorator(audit_action("delete", "process_condition", description="删除工艺记录（级联软删参数）"))
     @method_decorator(require_login)
     def delete(self, request, condition_id):
         condition.delete_condition(condition_id, company_id=request.user.company_id)
@@ -197,6 +219,7 @@ class ProcessRecordParameterAppendView(BaseView):
     - 返回新版本信息 + 变更摘要 changed_fields (与基准版的数值字段 diff)
     """
 
+    @method_decorator(audit_action("create", "process_parameter", description="基于某一版追加新版本"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessRecordParameterAppendSchema))
     def post(self, request, condition_id, cleaned_data):
@@ -221,6 +244,7 @@ class ProcessArchiveFromTuningView(BaseView):
     - 调机链路本身不受影响 (归档 = 另起一条独立档案, 不改原 condition)
     """
 
+    @method_decorator(audit_action("create", "process_condition", description="调机结果归档为工艺档案"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessArchiveFromTuningSchema))
     def post(self, request, cleaned_data):
@@ -295,6 +319,7 @@ class ConditionListView(BaseView):
         )
         return PaginationResponse(total=total, items=results)
 
+    @method_decorator(audit_action("create", "process_condition", description="创建工艺条件"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessConditionAndParameterSchema))
     def post(self, request, cleaned_data):
@@ -319,6 +344,7 @@ class ConditionDetailView(BaseView):
     def get(self, request, condition_id):
         return condition.get_condition(condition_id, company_id=request.user.company_id)
 
+    @method_decorator(audit_action("update", "process_condition", description="修改工艺条件"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessConditionWriteSchema))
     def put(self, request, condition_id, cleaned_data):
@@ -371,6 +397,7 @@ class ParameterDetailView(BaseView):
             parameter_id, company_id=request.user.company_id
         )
 
+    @method_decorator(audit_action("update", "process_parameter", description="修改工艺参数"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessParameterUpdateSchema))
     def put(self, request, parameter_id, cleaned_data):
@@ -380,6 +407,7 @@ class ParameterDetailView(BaseView):
             company_id=request.user.company_id,
         )
 
+    @method_decorator(audit_action("delete", "process_parameter", description="删除工艺参数"))
     @method_decorator(require_login)
     def delete(self, request, parameter_id):
         parameter_service.delete_parameter(
@@ -395,6 +423,7 @@ class ProcessParameterCloneRoundView(BaseView):
     **源轮不被改写**。新轮未评价 ⇒ 参数可继续编辑。
     """
 
+    @method_decorator(audit_action("create", "process_parameter", description="基于某一轮克隆新轮次"))
     @method_decorator(require_login)
     def post(self, request, parameter_id):
         return parameter_service.clone_round_from_parameter(
@@ -444,6 +473,14 @@ class TuningFeedbackView(BaseView):
     入参字段语义见 TuningRecordRequestSchema。
     """
 
+    @method_decorator(
+        audit_action(
+            "update",
+            "tuning_record",
+            target_id=result_field("tuning_record_id"),
+            description="人工调机反馈（参数 + 试模评价落库）",
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(TuningRecordRequestSchema))
     def post(self, request, parameter_id, cleaned_data):
@@ -517,6 +554,15 @@ class AlgorithmsInitializeView(BaseView):
     入参字段语义见 ProcessInitializeFromMasterdataSchema。
     """
 
+    @method_decorator(
+        audit_action(
+            "create",
+            "process_condition",
+            target_id=result_field("condition.id"),
+            target_name=result_field("condition.condition_no"),
+            description="算法初始化（基于主数据建档并产出首轮参数）",
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessInitializeFromMasterdataSchema))
     def post(self, request, cleaned_data):
@@ -540,6 +586,15 @@ class AlgorithmsInitializeFromConditionView(BaseView):
     入参字段语义见 ProcessInitializeFromConditionSchema。
     """
 
+    @method_decorator(
+        audit_action(
+            "create",
+            "process_condition",
+            target_id=result_field("condition.id"),
+            target_name=result_field("condition.condition_no"),
+            description="算法初始化（复制源工艺条件建新档）",
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessInitializeFromConditionSchema))
     def post(self, request, cleaned_data):
@@ -578,6 +633,15 @@ class AlgorithmsOptimizeView(BaseView):
     入参字段语义见 ProcessOptimizeFromConditionSchema。
     """
 
+    @method_decorator(
+        audit_action(
+            "create",
+            "process_parameter",
+            target_id=result_field("parameter.id"),
+            target_name=result_field("parameter.parameter_no"),
+            description="智能调机（推理并落库新一轮工艺参数）",
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProcessOptimizeFromConditionSchema))
     def post(self, request, cleaned_data):
@@ -620,6 +684,15 @@ class AlgorithmsTransplantSaveView(BaseView):
     入参字段语义见 TransplantSaveRequestSchema。
     """
 
+    @method_decorator(
+        audit_action(
+            "create",
+            "process_condition",
+            target_id=result_field("condition.id"),
+            target_name=result_field("condition.condition_no"),
+            description="工艺移植保存（换算并落库为新工艺）",
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(TransplantSaveRequestSchema))
     def post(self, request, cleaned_data):

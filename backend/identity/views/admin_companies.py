@@ -1,6 +1,7 @@
 from extensions.views import BaseView, PaginationResponse
 from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
+from identity.audit import audit_action
 from identity.schemas import (
     CompanySchema,
     CompanyListSchema,
@@ -21,11 +22,13 @@ class AdminCompanyDetailView(BaseView):
     def get(self, request, company_id):
         return company_service.get_company_info(company_id=company_id)
     
+    @method_decorator(audit_action("update", "company"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(CompanySchema))
     def put(self, request, company_id, cleaned_data):
         return company_service.update_company_info(company_id=company_id, **cleaned_data)
 
+    @method_decorator(audit_action("delete", "company"))
     @method_decorator(require_admin)
     def delete(self, request, company_id):
         return company_service.delete_company(company_id=company_id)
@@ -41,12 +44,14 @@ class AdminCompanyListView(BaseView):
         total, items = company_service.get_list_of_company(**cleaned_data)
         return PaginationResponse(total, items)
     
+    @method_decorator(audit_action("create", "company"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(CompanySchema))
     def post(self, request, cleaned_data):
         """管理员创建公司。"""
         return company_service.create_company(operator=request.user, **cleaned_data)
         
+    @method_decorator(audit_action("delete", "company"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -62,6 +67,7 @@ class AdminCompanyQuotaView(BaseView):
         """获取租户配额。"""
         return company_service.get_company_quota(company_id=company_id)
 
+    @method_decorator(audit_action("update", "company", description="分配租户存储配额"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(CompanyQuotaSchema))
     def put(self, request, company_id, cleaned_data):
@@ -72,6 +78,7 @@ class AdminCompanyQuotaView(BaseView):
 
 
 class AdminCompanyEnableView(BaseView):
+    @method_decorator(audit_action("update", "company", description="启用公司"))
     @method_decorator(require_admin)
     def put(self, request, company_id):
         """管理员启用公司。"""
@@ -80,6 +87,7 @@ class AdminCompanyEnableView(BaseView):
 
 class AdminCompanyDisableView(BaseView):
     
+    @method_decorator(audit_action("update", "company", description="禁用公司"))
     @method_decorator(require_admin)
     def put(self, request, company_id):
         """管理员禁用公司。"""
@@ -88,6 +96,7 @@ class AdminCompanyDisableView(BaseView):
 
 class AdminAssumeCompanyView(BaseView):
     
+    @method_decorator(audit_action("update", "company", description="接管公司"))
     @method_decorator(require_admin)
     def put(self, request, company_id):
         """管理员开始接管公司。"""
@@ -96,6 +105,7 @@ class AdminAssumeCompanyView(BaseView):
 
 class AdminReleaseCompanyView(BaseView):
     
+    @method_decorator(audit_action("update", "company", description="放弃公司接管"))
     @method_decorator(require_admin)
     def put(self, request, company_id):
         """管理员放弃公司。"""
@@ -119,6 +129,7 @@ class AdminOrganizationListView(BaseView):
         )
         return PaginationResponse(total, groups)
     
+    @method_decorator(audit_action("create", "organization"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(OrganizationSchema))
     def post(self, request, cleaned_data):
@@ -129,6 +140,7 @@ class AdminOrganizationListView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("update", "organization", description="批量更新组织结构"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(OrganizationBatchUpdateSchema))
     def put(self, request, cleaned_data):
@@ -137,6 +149,7 @@ class AdminOrganizationListView(BaseView):
             company_id=request.user.company_id, **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "organization"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -155,6 +168,7 @@ class AdminOrganizationDetailView(BaseView):
             organization_id=organization_id, company_id=request.user.company_id
         )
     
+    @method_decorator(audit_action("update", "organization"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(OrganizationSchema))
     def put(self, request, organization_id, cleaned_data):
@@ -165,6 +179,7 @@ class AdminOrganizationDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "organization"))
     @method_decorator(require_admin)
     def delete(self, request, organization_id):
         """管理员删除组织信息。"""

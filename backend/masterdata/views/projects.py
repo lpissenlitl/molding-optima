@@ -2,6 +2,7 @@ from extensions.views import BaseView, PaginationResponse
 from extensions.schemas import BatchDeleteSchema
 from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
+from identity.audit import audit_action
 from identity.decorators import require_login
 from masterdata.schemas.project import ProjectSchema, ProjectListSchema
 from masterdata.services import project_service
@@ -17,6 +18,7 @@ class ProjectDetailView(BaseView):
             project_id=project_id
         )
     
+    @method_decorator(audit_action("update", "project"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProjectSchema))
     def put(self, request, project_id, cleaned_data):
@@ -27,6 +29,7 @@ class ProjectDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "project"))
     @method_decorator(require_login)
     def delete(self, request, project_id):
         """删除项目。"""
@@ -38,6 +41,7 @@ class ProjectDetailView(BaseView):
 
 class ProjectListView(BaseView):
     
+    @method_decorator(audit_action("create", "project"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(ProjectSchema))
     def post(self, request, cleaned_data):
@@ -59,6 +63,7 @@ class ProjectListView(BaseView):
         )
         return PaginationResponse(total, results)
 
+    @method_decorator(audit_action("delete", "project"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):

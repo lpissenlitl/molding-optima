@@ -2,6 +2,7 @@ from django.utils.decorators import method_decorator
 from extensions.views import BaseView, PaginationResponse
 from extensions.decorators import validate_parameters
 from extensions.schemas import BatchIdsSchema
+from identity.audit import audit_action
 from identity.services import user_service
 from identity.decorators import require_login, require_admin
 from identity.schemas import (
@@ -20,6 +21,7 @@ class AdminUserDetailView(BaseView):
             user_id=user_id, company_id=request.user.company_id
         )
     
+    @method_decorator(audit_action("update", "user"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(UserSchema))
     def put(self, request, user_id, cleaned_data):
@@ -30,6 +32,7 @@ class AdminUserDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "user"))
     @method_decorator(require_admin)
     def delete(self, request, user_id):
         """管理员删除用户。"""
@@ -51,6 +54,7 @@ class AdminUserListView(BaseView):
         )
         return PaginationResponse(total, items)
     
+    @method_decorator(audit_action("create", "user"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(UserSchema))
     def post(self, request, cleaned_data):
@@ -60,6 +64,7 @@ class AdminUserListView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "user"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(BatchIdsSchema))   
     def delete(self, request, cleaned_data):
@@ -72,6 +77,7 @@ class AdminUserListView(BaseView):
 
 class AdminUserEnableView(BaseView):
     
+    @method_decorator(audit_action("update", "user", description="启用用户"))
     @method_decorator(require_admin)
     def put(self, request, user_id):
         """管理员启用用户。"""
@@ -83,6 +89,7 @@ class AdminUserEnableView(BaseView):
 
 class AdminUserDisableView(BaseView):
     
+    @method_decorator(audit_action("update", "user", description="禁用用户"))
     @method_decorator(require_admin)
     def put(self, request, user_id):
         """管理员禁用用户。"""
@@ -94,6 +101,7 @@ class AdminUserDisableView(BaseView):
 
 class AdminResetUserPasswordView(BaseView):
     
+    @method_decorator(audit_action("reset_password", "user"))
     @method_decorator(require_admin)
     @method_decorator(validate_parameters(ResetUserPasswordSchema))
     def put(self, request, user_id, cleaned_data):

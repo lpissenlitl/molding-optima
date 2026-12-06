@@ -7,6 +7,7 @@ from extensions.schemas import BatchDeleteSchema
 from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
 from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT, ERROR_REQUIRED_FIELD
+from identity.audit import audit_action
 from identity.decorators import require_login
 from masterdata import utils as masterdata_utils
 from masterdata.models import Filler
@@ -25,6 +26,7 @@ class FillerDetailView(BaseView):
             filler_id=filler_id
         )
 
+    @method_decorator(audit_action("update", "filler"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(FillerSchema))
     def put(self, request, filler_id, cleaned_data):
@@ -35,6 +37,7 @@ class FillerDetailView(BaseView):
             **cleaned_data
         )
 
+    @method_decorator(audit_action("delete", "filler"))
     @method_decorator(require_login)
     def delete(self, request, filler_id):
         """删除填充物信息。"""
@@ -46,6 +49,7 @@ class FillerDetailView(BaseView):
 
 class FillerListView(BaseView):
     
+    @method_decorator(audit_action("create", "filler"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(FillerSchema))
     def post(self, request, cleaned_data):
@@ -66,6 +70,7 @@ class FillerListView(BaseView):
         )
         return PaginationResponse(total, results)
 
+    @method_decorator(audit_action("delete", "filler"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -109,6 +114,7 @@ class FillerImportTemplateView(BaseView):
 class FillerExportView(BaseView):
     """导出填充物（宽表，与导入模板同构，可改后原样导回）。"""
 
+    @method_decorator(audit_action("export", "filler", description="批量导出填充物（宽表 Excel）"))
     @method_decorator(require_login)
     def get(self, request):
         filler_data_list = [
@@ -179,6 +185,7 @@ class FillerImportValidateView(BaseView):
 class FillerImportCommitView(BaseView):
     """确认导入：重新解析暂存文件 → 事务入库。"""
 
+    @method_decorator(audit_action("import", "filler", description="填充物 Excel 导入确认入库"))
     @method_decorator(require_login)
     def post(self, request):
         import_id = str(request.DATA.get("import_id") or "").strip()

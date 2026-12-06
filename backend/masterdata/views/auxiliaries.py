@@ -2,6 +2,7 @@ from extensions.views import BaseView, PaginationResponse
 from extensions.schemas import BatchDeleteSchema
 from django.utils.decorators import method_decorator
 from extensions.decorators import validate_parameters
+from identity.audit import audit_action
 from identity.decorators import require_login
 from masterdata.schemas.auxiliary import AuxiliaryEquipmentSchema, AuxiliaryEquipmentListSchema
 from masterdata.services import auxiliary_service
@@ -17,6 +18,7 @@ class AuxiliaryEquipmentDetailView(BaseView):
             auxiliary_equipment_id=auxiliary_equipment_id
         )
     
+    @method_decorator(audit_action("update", "auxiliary_equipment"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(AuxiliaryEquipmentSchema))
     def put(self, request, auxiliary_equipment_id, cleaned_data):
@@ -27,6 +29,7 @@ class AuxiliaryEquipmentDetailView(BaseView):
             **cleaned_data
         )
     
+    @method_decorator(audit_action("delete", "auxiliary_equipment"))
     @method_decorator(require_login)
     def delete(self, request, auxiliary_equipment_id):
         """删除辅助装置。"""
@@ -38,6 +41,7 @@ class AuxiliaryEquipmentDetailView(BaseView):
 
 class AuxiliaryEquipmentListView(BaseView, PaginationResponse):
     
+    @method_decorator(audit_action("create", "auxiliary_equipment"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(AuxiliaryEquipmentSchema))
     def post(self, request, cleaned_data):
@@ -58,6 +62,7 @@ class AuxiliaryEquipmentListView(BaseView, PaginationResponse):
         )
         return PaginationResponse(total, items)
     
+    @method_decorator(audit_action("delete", "auxiliary_equipment"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):

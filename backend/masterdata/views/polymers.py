@@ -8,6 +8,7 @@ from extensions.decorators import validate_parameters
 from extensions.exceptions import BizException, ERROR_ILLEGAL_ARGUMENT, ERROR_REQUIRED_FIELD
 from extensions.schemas import BatchDeleteSchema
 from extensions.views import BaseView, PaginationResponse
+from identity.audit import audit_action, result_fields
 from identity.decorators import require_login
 from masterdata import utils as masterdata_utils
 from masterdata.models import Polymer
@@ -30,6 +31,13 @@ class PolymerDetailView(BaseView):
             polymer_id=polymer_id
         )
     
+    @method_decorator(
+        audit_action(
+            "update",
+            "polymer",
+            target_name=result_fields("abbreviation", "grade", sep=" "),
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(PolymerSchema, exclude_unset=True))
     def put(self, request, polymer_id, cleaned_data):
@@ -44,6 +52,7 @@ class PolymerDetailView(BaseView):
             **cleaned_data
         )
 
+    @method_decorator(audit_action("delete", "polymer"))
     @method_decorator(require_login)
     def delete(self, request, polymer_id):
         """删除单个聚合物。"""
@@ -55,6 +64,13 @@ class PolymerDetailView(BaseView):
 
 class PolymerListView(BaseView, PaginationResponse):
     
+    @method_decorator(
+        audit_action(
+            "create",
+            "polymer",
+            target_name=result_fields("abbreviation", "grade", sep=" "),
+        )
+    )
     @method_decorator(require_login)
     @method_decorator(validate_parameters(PolymerSchema))
     def post(self, request, cleaned_data):
@@ -75,6 +91,7 @@ class PolymerListView(BaseView, PaginationResponse):
         )
         return PaginationResponse(total, results)
 
+    @method_decorator(audit_action("delete", "polymer"))
     @method_decorator(require_login)
     @method_decorator(validate_parameters(BatchDeleteSchema))
     def delete(self, request, cleaned_data):
@@ -144,6 +161,7 @@ class PolymerImportTemplateView(BaseView):
 class PolymerExportView(BaseView):
     """导出材料（宽表，与导入模板同构，可改后原样导回）。"""
 
+    @method_decorator(audit_action("export", "polymer", description="批量导出材料（宽表 Excel）"))
     @method_decorator(require_login)
     def get(self, request):
         polymer_data_list = [
@@ -213,6 +231,7 @@ class PolymerImportValidateView(BaseView):
 class PolymerImportCommitView(BaseView):
     """确认导入：重新解析暂存文件 → 事务入库。"""
 
+    @method_decorator(audit_action("import", "polymer", description="材料 Excel 导入确认入库"))
     @method_decorator(require_login)
     def post(self, request):
         import_id = str(request.DATA.get("import_id") or "").strip()

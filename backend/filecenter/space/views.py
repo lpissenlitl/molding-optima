@@ -14,6 +14,7 @@ from django.utils.decorators import method_decorator
 
 from extensions.exceptions import BizException, ERROR_DATA_NOT_FOUND
 from extensions.views import BaseView
+from identity.audit import audit_action, kwarg
 from identity.decorators import require_login
 from filecenter.space import services as space_service
 
@@ -38,6 +39,14 @@ class ArchiveBatchListView(BaseView):
 class ArchiveBatchView(BaseView):
     """手动触发批次归档（幂等：重复触发不产生第二个包）。"""
 
+    @method_decorator(
+        audit_action(
+            "update",
+            "archive_batch",
+            target_id=kwarg("batch_key"),
+            description="手动触发批次归档",
+        )
+    )
     @method_decorator(require_login)
     def post(self, request, batch_key):
         return space_service.archive_batch(
@@ -50,6 +59,7 @@ class ArchiveBatchView(BaseView):
 class RetrieveFileView(BaseView):
     """从归档包取回单个文件（按成员提取，不全解）。"""
 
+    @method_decorator(audit_action("update", "file", description="从归档包取回文件"))
     @method_decorator(require_login)
     def post(self, request, uuid):
         file = space_service.get_tenant_file(uuid, request.user.company_id)

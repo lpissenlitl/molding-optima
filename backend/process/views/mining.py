@@ -10,13 +10,18 @@ URL 段:
     —— 候选规则是**统计关联**，未经人工确认就写进生效规则库等于把
     「相关性」当成「工艺因果」使用；驳回/通过会直接改变试模推荐行为，
     因此这条业务线**整体不对普通用户开放**。
-"""
 
+【鉴权与审计的摆放】
+鉴权一律挂在**方法级**（不再用类级 ``name="dispatch"``）——
+原因：审计装饰器要放在**最外层**才能捕获「鉴权失败」这类痕迹，
+而类级 dispatch 鉴权在方法之前执行 ⇒ 鉴权失败根本进不到审计里。
+"""
 from django.utils.decorators import method_decorator
 
 from extensions.decorators import validate_parameters
 from extensions.schemas import PaginationBaseSchema
 from extensions.views import BaseView, PaginationResponse
+from identity.audit import audit_action
 from identity.decorators import require_admin
 
 from process.services import mining_review
@@ -36,7 +41,6 @@ def _reviewer_name(request) -> str:
 
 # ----- 候选规则 (mining-rules) -----
 
-@method_decorator(require_admin, name="dispatch")
 class MiningRuleListView(BaseView):
     """候选规则列表（审核台）。
 
@@ -47,6 +51,7 @@ class MiningRuleListView(BaseView):
     - 其余分页参数 page_no / page_size / sort
     """
 
+    @method_decorator(require_admin)
     @method_decorator(validate_parameters(PaginationBaseSchema))
     def get(self, request, cleaned_data):
         result = mining_review.get_mining_rule_list(
@@ -60,10 +65,10 @@ class MiningRuleListView(BaseView):
         return PaginationResponse(total=result["total"], items=result["items"])
 
 
-@method_decorator(require_admin, name="dispatch")
 class MiningRuleDetailView(BaseView):
     """候选规则详情（挖掘指标 + 证据样本 + 落地预览）。"""
 
+    @method_decorator(require_admin)
     def get(self, request, mining_rule_id):
         return mining_review.get_mining_rule_detail(
             mining_rule_id,
@@ -72,7 +77,6 @@ class MiningRuleDetailView(BaseView):
         )
 
 
-@method_decorator(require_admin, name="dispatch")
 class MiningRuleApproveView(BaseView):
     """通过候选规则 ⇒ 落地为生效规则（RuleMethod, source='rule_miner'）。
 
@@ -80,6 +84,14 @@ class MiningRuleApproveView(BaseView):
     - note  审核意见（可选）
     """
 
+    @method_decorator(
+        audit_action(
+            "update",
+            "mining_rule",
+            description="审核通过候选规则（落地为生效规则）",
+        )
+    )
+    @method_decorator(require_admin)
     def post(self, request, mining_rule_id):
         data = request.DATA or {}
         return mining_review.approve_mining_rule(
@@ -91,7 +103,6 @@ class MiningRuleApproveView(BaseView):
         )
 
 
-@method_decorator(require_admin, name="dispatch")
 class MiningRuleRejectView(BaseView):
     """驳回候选规则。
 
@@ -99,6 +110,14 @@ class MiningRuleRejectView(BaseView):
     - note  审核意见（**必填**）
     """
 
+    @method_decorator(
+        audit_action(
+            "update",
+            "mining_rule",
+            description="驳回候选规则",
+        )
+    )
+    @method_decorator(require_admin)
     def post(self, request, mining_rule_id):
         data = request.DATA or {}
         return mining_review.reject_mining_rule(

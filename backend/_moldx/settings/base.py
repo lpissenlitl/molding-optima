@@ -119,6 +119,16 @@ FILE_MIN_RETENTION_DAYS = 0
 RBAC_ENFORCEMENT_ENABLED = False
 
 
+# ==================== 操作审计开关 ====================
+# 操作日志（identity.OperationLog）的全局开关：
+#   True（默认）= 关键操作写审计日志（身份 / 主数据 / 文件 / 工艺四个模块）
+#   False         = 完全不写（应急止血用 —— 审计表被撑爆、或写日志拖慢主流程时）
+#
+# ⚠ 审计写入**永不打断业务**（写失败只记 logger.exception），
+#   所以关掉它不会让业务"变快到能接受"，只解决"审计表膨胀"这类问题。
+AUDIT_LOG_ENABLED = True
+
+
 # ==================== File upload ====================
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
