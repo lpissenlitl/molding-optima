@@ -192,6 +192,50 @@ def _scope(queryset, company_id, is_superuser):
 **尚未纳入**：Apriori 的 `lift` / `support` —— `lift` 不在 `RuleMethod` 里，
 要用它须先加字段与迁移（Q11 决策 D2 选①，本次只做 `confidence`）。
 
+### 3.5 来源可追溯 + 有效性度量
+
+> **2026-12-06 已落地**（Q12）。过程稿见 [archive/q12-source-traceability-and-effect-metrics-plan.md](archive/q12-source-traceability-and-effect-metrics-plan.md)。
+
+**来源透传链**（契约归内核所有 ⇒ 来源随 `RuleProfile` 走）：
+
+```
+ORM RuleMethod(source, confidence)
+  → RuleRecord(rule_source, confidence)          ✓ Q11 已搬
+  → RuleProfile(rule_source, confidence)         ✓ Q12 新增（内核契约）
+  → tsk_inference 输出 5 元组（第 5 项 = 来源元信息）
+  → RuleAdjustment(rule_source, confidence)
+  → matched_rules 项的 rule_source / confidence  ✓ 落库 JSON 内
+```
+
+| 字段 | 语义 | 参与计算？ |
+|---|---|---|
+| `rule_source` | 来源类型（`expert` / `rule_miner` / `llm` / `portable`；空串 = 未标注） | **否**（只标注） |
+| `confidence` | **实测**置信度（挖掘规则 = Apriori confidence；其余来源 = `None`） | **否**（有效性已折算进 `effectiveness`） |
+
+【注意】`confidence` 与 `effectiveness` **不能互相反推**：`effectiveness` 是折算后的**混合值**
+（人工规则 = 1.0 中性，挖掘规则 = 实测值）⇒ 两者在该字段上**完全一样**（都是 1.0）
+⇒ 保留原始实测值，才可能按来源分组度量。
+
+【注意】人工规则的 ORM `confidence` 默认值就是 `1.0`，**不是实测值**
+⇒ 适配层已归一为 `None`（`library/adapters.py::_mining_confidence`）；
+且**只能按 `source` 判来源**，不能按「confidence 是否等于 1」判。
+
+**挖掘规则有效性度量**（`GET /api/analytic/effect-metrics/` 的 `mining_effectiveness`）：
+
+| 口径 | 判据 |
+|---|---|
+| **参与** | 该轮建议的 `matched_rules` 里含**任一** `rule_source == 'rule_miner'` 的规则 |
+| **变差** | 子轮 `TuningRecord.result == 'worse'`（**不是** `is_adopted`，见 [optimize.md](optimize.md) 效果度量口径 §三） |
+| **分组** | 已评价轮（子轮有结果且不是 `pending`）按「是否参与」分两组 ⇒ 各算变差率 |
+| **结论** | 两组变差率对比；**任一组无样本 ⇒ 明说「样本不足，暂无法比较」**，不硬凑结论 |
+
+【注意】来源信息只挂在**规则级**（`matched_rules` 项内）⇒ 建议级的 `Recommendation.source_type`
+**用不上**（挖掘规则经模糊引擎加载，落库 `source_type` 实为 `'fuzzy'`）。
+
+**存量边界**：Q12 之前落库的 `matched_rules` **没有** `rule_source` 键
+⇒ 那些轮次归「未标注来源」，**不猜、不回填**
+⇒ 「挖掘规则参与轮次」的样本从 Q12 上线后才开始积累。
+
 ---
 
 ## 四、样本触发时机

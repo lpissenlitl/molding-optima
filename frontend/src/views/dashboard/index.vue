@@ -157,6 +157,11 @@
       </el-row>
     </section>
 
+    <!-- ========== 效果看板（调机效果度量） ========== -->
+    <section class="dashboard__effect">
+      <EffectMetricsPanel />
+    </section>
+
     <!-- ========== 快捷入口（单行工具栏） ========== -->
     <section class="dashboard__quick">
       <span class="quick-label">快捷入口</span>
@@ -190,6 +195,7 @@ import TrendChart from './components/TrendChart.vue'
 import type { DashboardTrend } from './components/TrendChart.vue'
 import OriginPie from './components/OriginPie.vue'
 import type { DashboardOriginItem } from './components/OriginPie.vue'
+import EffectMetricsPanel from './components/EffectMetricsPanel.vue'
 import { conditionStatusLabel, conditionStatusTagType } from '@/views/process/shared/condition-status'
 
 // 路由 + 用户

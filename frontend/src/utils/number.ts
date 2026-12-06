@@ -85,3 +85,17 @@ export function formatNumber(
 
   return clean
 }
+
+/**
+ * 比率格式化：把 0~1 的比率转成百分比文本
+ * ⚠️ 无样本（null / undefined / NaN）返回占位符 `—`，**不返回 0%**
+ *    —— 0% 会被读成「最差」，与「没有样本」是两回事
+ */
+export function formatPercent(
+  value: number | null | undefined,
+  digits: number = 1,
+  placeholder: string = '—',
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return placeholder
+  return `${(value * 100).toFixed(digits)}%`
+}

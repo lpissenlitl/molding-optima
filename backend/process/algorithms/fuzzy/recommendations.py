@@ -73,6 +73,12 @@ class RuleAdjustment:
             两者混用会把“独占一组但几乎没匹配上”的规则报成 100% 置信）。
         layer: 所属推理层 —— ``'numeric'`` / ``'advisory'``（结论形态）。
         rule_str: 产生该调整的规则串（提示层的模糊等级结论无对应规则串，为 None）。
+        rule_source: 规则的来源类型（``'expert'`` / ``'rule_miner'`` / ``'llm'`` /
+            ``'portable'``）。**只标注、不参与计算** —— 用于事后回答
+            「这条建议是专家规则推出来的，还是挖掘规则推出来的」。
+            空串 = 来源未知（可移植规则 / 未标注的文件来源）。
+        confidence: 规则的**实测**置信度（挖掘规则 = Apriori confidence；
+            其余来源 = None）。**只标注、不参与计算**（有效性已折算进权重）。
         advice: 文本建议内容（仅检查/弹窗类结论有值；这类不参与数值聚合）。
     """
 
@@ -82,6 +88,8 @@ class RuleAdjustment:
     layer: str
     raw_activation: float = 0.0
     rule_str: Optional[str] = None
+    rule_source: str = ''
+    confidence: Optional[float] = None
     advice: Optional[str] = None
 
 
@@ -111,7 +119,8 @@ class AggregatedAdjustment:
             【注意】只统计**数值层**规则：提示层（Mamdani）的 activation 是
             **原始激活度**而非组内占比，权重语义不同质，混算无意义。
         matched_rules: 该参数上**全部命中规则**的明细（开发者模式）。
-            每项 = ``{'rule': 规则串, 'weight': 组内占比, 'raw_activation': 原始激活度}``。
+            每项 = ``{'rule': 规则串, 'weight': 组内占比, 'raw_activation': 原始激活度,
+            'rule_source': 来源类型, 'confidence': 实测置信度}``。
             【注意】**只透出、不参与任何计算** —— 加它前后的推荐值 / 方向 / 置信度逐位相同。
             【注意】与 ``positive_rules`` / ``negative_rules`` 的区别：
             那两个按**方向**分列、且只收数值层；本字段**不分方向、含全部命中规则**
@@ -207,6 +216,10 @@ def aggregate(
                 'weight': round(float(adj.activation), 6),
                 # 原始激活度（含 M-1 的 β）：表达"这条规则到底匹配得多准"
                 'raw_activation': round(float(adj.raw_activation), 6),
+                # 来源类型 + 实测置信度（**只标注，不参与任何计算**）
+                #    ⇒ 落库后可按来源分组度量（「挖掘规则参与轮次的变差率」）
+                'rule_source': adj.rule_source,
+                'confidence': adj.confidence,
             })
 
     for adj in advisory:
@@ -313,7 +326,8 @@ class FuzzyRecommendation(AlgorithmRecommendation):
         conflict: 冲突视图（仅在**同参数命中规则方向相反**时非 None）；
             结构见 :func:`build_conflict_view`。无冲突时为 None。
         matched_rules: 该建议的**命中规则明细**（开发者模式）；
-            每项 = ``{'rule': 规则串, 'weight': 组内占比, 'raw_activation': 原始激活度}``。
+            每项 = ``{'rule': 规则串, 'weight': 组内占比, 'raw_activation': 原始激活度,
+            'rule_source': 来源类型, 'confidence': 实测置信度}``。
             【注意】**只透出、不参与计算** —— 建议值 / 方向 / 置信度均不受影响。
     """
 

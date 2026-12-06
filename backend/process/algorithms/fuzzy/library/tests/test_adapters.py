@@ -153,6 +153,27 @@ def test_to_rule_profile_carries_effectiveness():
     assert expert_profile.effectiveness == 1.0
 
 
+def test_to_rule_profile_carries_source_meta():
+    """来源类型与实测置信度要进到内核档案（否则推理侧分不出人工/挖掘规则）。
+
+    【注意】**业务后果**：``effectiveness`` 是折算后的**混合值**（人工规则也是
+      1.0）⇒ 光看它**无法反推来源** ⇒ 事后按来源度量必须靠这两个字段。
+    """
+    mined = RuleRecordAdapter.to_record(
+        _method(source=MINING, confidence=0.72))
+    expert = RuleRecordAdapter.to_record(_method(source=EXPERT, confidence=1.0))
+
+    mined_profile = RuleAdapter.to_rule_profile(mined, specificity=4)
+    expert_profile = RuleAdapter.to_rule_profile(expert, specificity=4)
+
+    assert mined_profile is not None and expert_profile is not None
+    assert mined_profile.rule_source == MINING
+    assert mined_profile.confidence == 0.72
+    # 人工规则：来源类型保留，但**实测置信度仍为 None**（1.0 是默认值不是实测值）
+    assert expert_profile.rule_source == EXPERT
+    assert expert_profile.confidence is None
+
+
 def test_mining_rules_sort_before_expert_rules_at_same_priority():
     """同 priority 内：有实测依据的挖掘规则排前面，挖掘规则之间按置信度降序。
 

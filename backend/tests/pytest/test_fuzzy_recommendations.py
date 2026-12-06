@@ -132,6 +132,55 @@ def test_to_recommendations_advice_fields():
     assert mel_rec.source == 'fuzzy.check', mel_rec.source
 
 
+def test_matched_rules_carry_source_meta():
+    """命中规则明细带来源类型与实测置信度（**只标注、不参与计算**）。
+
+    【注意】**为什么这层重要**：落库的 ``Recommendation.recommendations``
+      里**只有** ``matched_rules`` 带来源信息 ⇒ 没有它，事后**永远**分不清
+      一条建议来自专家规则还是挖掘规则 ⇒ 按来源度量无从谈起。
+    """
+    numeric = [
+        RuleAdjustment(param_name='inj_pres_1', delta=10.0, activation=0.9,
+                       raw_activation=0.95, layer='numeric', rule_str='r1',
+                       rule_source='rule_miner', confidence=0.87),
+        RuleAdjustment(param_name='inj_pres_1', delta=5.0, activation=0.6,
+                       raw_activation=0.85, layer='numeric', rule_str='r2',
+                       rule_source='expert'),
+    ]
+    aggregated, _ = aggregate(numeric, [])
+    matched = aggregated[0].matched_rules
+
+    assert len(matched) == 2, matched
+    by_rule = {m['rule']: m for m in matched}
+    assert by_rule['r1']['rule_source'] == 'rule_miner'
+    assert abs(by_rule['r1']['confidence'] - 0.87) < 1e-6
+    assert by_rule['r2']['rule_source'] == 'expert'
+    # 人工规则**没有实测指标** ⇒ confidence 为 None（不是字段默认值 1.0）
+    assert by_rule['r2']['confidence'] is None
+
+
+def test_matched_rules_source_meta_does_not_change_numbers():
+    """带来源信息**不改变任何数值**（推荐值 / 方向 / 置信度逐位相同）。"""
+    plain = [
+        RuleAdjustment(param_name='inj_pres_1', delta=10.0, activation=0.9,
+                       raw_activation=0.95, layer='numeric', rule_str='r1'),
+    ]
+    tagged = [
+        RuleAdjustment(param_name='inj_pres_1', delta=10.0, activation=0.9,
+                       raw_activation=0.95, layer='numeric', rule_str='r1',
+                       rule_source='rule_miner', confidence=0.87),
+    ]
+    plain_recs = to_recommendations(aggregate(plain, [])[0], [], FACTOR,
+                                    CURRENT_PARAMS)
+    tagged_recs = to_recommendations(aggregate(tagged, [])[0], [], FACTOR,
+                                     CURRENT_PARAMS)
+
+    a, b = plain_recs[0], tagged_recs[0]
+    assert a.recommended_value == b.recommended_value
+    assert a.confidence == b.confidence
+    assert a.direction == b.direction
+
+
 def main():
     """独立跑法（不依赖 pytest）：``python -m tests.test_fuzzy_aggregation``。"""
     cases = [
@@ -141,6 +190,8 @@ def main():
         test_text_advice_separated,
         test_to_recommendations_numeric_fields,
         test_to_recommendations_advice_fields,
+        test_matched_rules_carry_source_meta,
+        test_matched_rules_source_meta_does_not_change_numbers,
     ]
     failed = []
     for fn in cases:

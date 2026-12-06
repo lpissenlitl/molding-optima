@@ -29,6 +29,7 @@
 | `qualified-tuning-boundary.md` | `tuning-strategy.md`（合格态调机边界） |
 | `mining-review-landing.md` | `mining.md`（挖掘与规则库现行口径） |
 | `q11-mining-effectiveness-plan.md` | Q11「挖掘有效性进推理」的实施过程稿（决策表 / 方案对比 / 影响面清单 / 实施与验证记录）；**现行口径已提炼进 `mining.md` §3.4** |
+| `q12-source-traceability-and-effect-metrics-plan.md` | Q12「来源可追溯 + 效果度量」的实施过程稿（断链点核实 / 决策表 / 方案对比 / 影响面清单 / 实施与验证记录）；**现行口径已提炼进 `optimize.md`「调机效果度量口径」与 `mining.md` §3.5** |
 | `optimize-pipeline.md` | `optimize.md`（端到端链路） |
 | `optimize-api-contract.md` | `optimize.md`（接口契约） |
 | `tuning-round-lifecycle.md` | `optimize.md`（轮次数据模型） |

@@ -174,6 +174,19 @@ class RuleProfile:
         溯源标识（可选）：数据库主键 / 文件路径 + 行号等。
         **不参与算法**，仅用于「这条建议来自哪条规则」这类排查与展示。
         这里放**字符串**而不是数据源对象 —— 放对象就等于把来源焊回契约。
+    rule_source : str
+        规则来源类型（``'expert'`` / ``'rule_miner'`` / ``'llm'`` / ``'portable'``）。
+        **只标注、不参与计算** —— 用于事后回答「这条建议是专家规则推出来的，
+        还是挖掘规则推出来的」。空串 = 来源未知（可移植规则 / 未标注的文件来源）。
+    confidence : float | None
+        规则的**实测**置信度（挖掘规则 = Apriori confidence；其余来源 = ``None``）。
+        【注意】人工规则的 ORM 同名字段默认值是 1.0，**那不是实测值** ⇒
+          来源适配层已归一为 ``None``（见 ``library/adapters.py::_mining_confidence``）。
+        **只标注、不参与计算** —— 有效性已折算进 ``effectiveness``（见上）。
+
+        【注意】与 ``effectiveness`` **不能互相反推**：``effectiveness`` 是折算后的
+          **混合值**（人工规则 = 1.0 中性，挖掘规则 = 实测值）⇒ 人工规则与挖掘规则
+          在该字段上**完全一样**（都是 1.0）⇒ 保留原始实测值，才可能按来源分组度量。
     parsed : dict | None
         规则串的**拆解产物**（`fuzzy_core.parsing.parse_rule` 的返回值：
         ``{'preconditions': [...], 'solutions': [...]}``）。
@@ -197,6 +210,8 @@ class RuleProfile:
     conclusion_kind: str = 'numeric'
     specificity: int = 4
     source_ref: str = ''
+    rule_source: str = ''
+    confidence: Optional[float] = None
     parsed: Optional[Dict[str, List[Dict[str, str]]]] = None
 
 

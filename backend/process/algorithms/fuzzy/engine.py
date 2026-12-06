@@ -1397,7 +1397,7 @@ class FuzzyEngine(AlgorithmBase):
 
         # 提取 [{param: value}] 字典 → RuleAdjustment
         out: List[RuleAdjustment] = []
-        for rule_str, activation, adjustments, raw_activation in results:
+        for rule_str, activation, adjustments, raw_activation, source in results:
             for param, value in adjustments.items():
                 out.append(RuleAdjustment(
                     param_name=param,
@@ -1411,6 +1411,9 @@ class FuzzyEngine(AlgorithmBase):
                     raw_activation=float(raw_activation),
                     layer='numeric',
                     rule_str=rule_str,
+                    # 来源元信息（**只标注，不参与数值计算**）
+                    rule_source=source.get('rule_source', ''),
+                    confidence=source.get('confidence'),
                 ))
         return out
 

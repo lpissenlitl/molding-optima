@@ -159,7 +159,8 @@ def test_numtsk_inference():
     results, extra = net.predict({'inj_pres_1': 30}, top_k=1)
     _assert_eq(len(results) == 1, True, 'result count == 1')
     if len(results) >= 1:
-        rule_str, activation, adjustments, raw_activation = results[0]
+        # 【注意】第 5 项是来源元信息（只标注）⇒ 这里只取前 4 项
+        rule_str, activation, adjustments, raw_activation = results[0][:4]
         _assert_eq('inj_pres_1' in adjustments, True, 'adjustments contains target')
         _assert_eq(float(activation) > 0, True, 'activation > 0')
         # 【注意】第 4 项是**原始激活度**（前件隶属度之积，不含 priority/specificity）
@@ -193,6 +194,68 @@ def test_numtsk_inference_effectiveness():
         'inj_pres_1_add_5' in results_rev[0][0], True,
         '有效性反转后 add_5 排到前面',
     )
+
+
+def test_numtsk_source_meta_passthrough():
+    """来源元信息随推理结果带出（**只标注、不参与计算**）。
+
+    【注意】数值口径另有专责用例（``test_numtsk_inference_effectiveness``）⇒
+      本用例只查「来源信息有没有带出来」。
+    """
+    rule_desc = 'IF inj_pres_1_low THEN inj_pres_1_add_10'
+    keywords = [
+        KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),
+    ]
+    rules = [
+        NumTskRule(
+            RuleProfile(rule_description=rule_desc, rule_source='rule_miner',
+                        confidence=0.87),
+            parse_rule(rule_desc),
+        ),
+    ]
+    net = NumTskRuleNet(rules, list(keywords))
+    results, _ = net.predict({'inj_pres_1': 30}, top_k=1)
+
+    _assert_eq(len(results), 1, 'result count == 1')
+    source = results[0][4]
+    _assert_eq(source.get('rule_source'), 'rule_miner', 'rule_source 透传')
+    _assert_close(source.get('confidence'), 0.87, 'confidence 透传')
+
+
+def test_numtsk_source_meta_defaults_neutral():
+    """未标注来源的规则 ⇒ 来源类型空串 + 无实测置信度（不猜、不压低）。"""
+    rule_desc = 'IF inj_pres_1_low THEN inj_pres_1_add_10'
+    keywords = [
+        KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),
+    ]
+    rules = [
+        NumTskRule(RuleProfile(rule_description=rule_desc), parse_rule(rule_desc)),
+    ]
+    net = NumTskRuleNet(rules, list(keywords))
+    results, _ = net.predict({'inj_pres_1': 30}, top_k=1)
+
+    source = results[0][4]
+    _assert_eq(source.get('rule_source'), '', '未标注来源 ⇒ 空串')
+    _assert_eq(source.get('confidence'), None, '未标注来源 ⇒ 无实测置信度')
+
+
+def test_numtsk_source_meta_rejects_non_numeric_confidence():
+    """脏数据（非数值置信度）⇒ 按「无实测指标」处理，不猜、不压低。"""
+    rule_desc = 'IF inj_pres_1_low THEN inj_pres_1_add_10'
+    keywords = [
+        KeywordProfile(keyword='inj_pres_1', lvl=3, min_val=0, max_val=200, step=10),
+    ]
+    rules = [
+        NumTskRule(
+            RuleProfile(rule_description=rule_desc, rule_source='rule_miner',
+                        confidence='not-a-number'),
+            parse_rule(rule_desc),
+        ),
+    ]
+    net = NumTskRuleNet(rules, list(keywords))
+    results, _ = net.predict({'inj_pres_1': 30}, top_k=1)
+
+    _assert_eq(results[0][4].get('confidence'), None, '脏置信度 ⇒ 按无实测指标处理')
 
 
 def test_numtsk_priority_not_multiplier():

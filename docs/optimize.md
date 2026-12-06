@@ -894,3 +894,63 @@ P1 ──算法给建议 R1（50→60）──> P2 ──算法给建议 R2─�
 - 调机轮次的参数-反馈配对语义与落库位置约定
 - 上一轮工艺效果评价（tuning_result）的粒度与落库口径
 - 合格态不是流程闸门：service 层不预判合格，交由算法空跑
+
+---
+
+## 调机效果度量口径
+
+> 记录「调机建议到底有多大用」这类**效果度量**的现行口径。
+> **口径的唯一真相源是代码**：`backend/analytic/services/effect_metrics.py`
+> （采集与判定全在该文件，本节是它的文档镜像）。
+> 接口：`GET /api/analytic/effect-metrics/?days=30`（`days` 夹到 1~365，非法值回落 30）。
+> 前端消费：`frontend/src/views/dashboard/components/EffectMetricsPanel.vue`（dashboard 效果看板面板）。
+
+### 一、口径总表
+
+| 指标 | 字段 | 判定 | 分母 |
+|---|---|---|---|
+| 未变差率 | `adoption.not_worse_rate` | 子轮结果**不是** `worse` 的轮数 | **已评价轮**（`pending` 与缺记录不进分母） |
+| 实际落地率 | `adoption.actual_landed_rate` | 建议参数出现在子轮 `adjustments.changes[].param` 的条数 | **建议条** |
+| 平均收敛轮次 | `convergence.avg_rounds_to_qualified` | 从链首走到 `qualified` 的轮数（沿 `parent_param` 回溯） | 合格轮 |
+| 缺陷分布 | `defects[]` | 试模反馈的 `keyword_name` 条数（TOP 20） | — |
+| 规则来源分布 | `rule_sources[]` | 命中规则的来源类型分组 | 建议总条数（用于算命中率） |
+| **挖掘规则有效性** | `mining_effectiveness` | 见 [mining.md](mining.md) §3.5 | 已评价轮 |
+
+【注意】前两个口径**分母不同**（轮级 vs 建议条级）⇒ 不可互相换算、不可混用。
+
+### 二、「下一轮」怎么认（归因方向）
+
+建议挂在第 N 轮（`Recommendation.process_parameter`），它的效果体现在**子轮**
+（`ProcessParameter.parent_param = 第 N 轮`）上 ⇒ 归因必须顺着 `parent_param` 链**往下**找，
+**不能拿建议轮自己的 `TuningRecord`**。
+
+调机树**有分支**（父未必是上一模）⇒ 一轮可能有多个子轮 ⇒ 取 `seq_idx` 最小（最早的那一模）。
+
+### 三、「变差」怎么认（**不是** `is_adopted`）
+
+| 口径 | 判据 |
+|---|---|
+| **变差** | `TuningRecord.result == 'worse'`（落库口径；前端枚举 `ineffective` 经 `TUNING_RESULT_MAP` 映射而来） |
+| **未变差** | 子轮结果**不是** `worse`（含 `improved` / `unchanged` / `qualified` / `unqualified`） |
+| **已评价** | 子轮有记录且结果**不是** `pending`（还没试模） |
+
+【注意】**不要把「未变差率」叫「采纳率」**：`Recommendation.is_adopted` 是**训练标签**
+（只在 `ineffective` 时置 `False`，见上文「is_adopted 的判定口径」），
+语义与「用户采纳了」不是一回事 ⇒ 叫「采纳率」会误导。
+
+### 四、「实际落地」怎么认
+
+子轮 `TuningRecord.adjustments` 是「OLD vs NEW diff」⇒ 它反映的是**人改了什么**；
+`Recommendation.recommendations` 反映的是**系统建议了什么**
+⇒ 两者取**参数名交集**才是「建议被落地了」。
+
+### 五、无样本一律给 `null`（不是 0）
+
+所有比率在**无样本时返回 `null`**（不是 `0.0`）—— `0%` 会被读成「最差」，那是**假信息**。
+前端一律显示「—」（`formatPercent` 的占位符）。
+
+### 六、历史数据的边界
+
+Q12 之前落库的 `matched_rules` **没有** `rule_source` 键 ⇒ 那些轮次归「未标注来源」
+⇒ **不猜、不回填**。⇒「挖掘规则参与轮次」的样本从 Q12 上线后才开始积累，
+早期数据只会落在「未参与」一侧（详见 [mining.md](mining.md) §3.5）。

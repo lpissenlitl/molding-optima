@@ -35,7 +35,7 @@ net 不拆规则串，也不做分类（检查/弹窗类归提示层，不进数
 import json
 import logging
 from collections import defaultdict
-from typing import List
+from typing import Any, Dict, List
 
 import numpy as np
 
@@ -64,6 +64,34 @@ from .rules import FuzzyRule, NumTskRule
 
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# 规则来源元信息（**只标注，不参与计算**）
+# ============================================================================
+
+def _rule_source_meta(rule) -> Dict[str, Any]:
+    """规则的来源元信息（来源类型 + 实测置信度）。
+
+    **只标注、不参与任何计算** —— 推理口径里来源不起作用
+    （有效性已折算进 ``profile.effectiveness``）。
+
+    【注意】实测置信度对**非挖掘来源恒为 ``None``**：人工规则的 ORM
+      ``confidence`` 默认值 1.0 不是实测值 ⇒ 适配层已归一；这里再兜一层
+      脏数据（非数值）⇒ 按「无实测指标」处理，不猜、不压低。
+
+    Returns:
+        ``{'rule_source': str, 'confidence': float | None}``
+    """
+    profile = getattr(rule, 'profile', None)
+    source = getattr(profile, 'rule_source', '') or ''
+    confidence = getattr(profile, 'confidence', None)
+    if confidence is not None:
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            confidence = None
+    return {'rule_source': str(source), 'confidence': confidence}
 
 
 # ============================================================================
@@ -590,12 +618,16 @@ class NumTskRuleNet:
         Returns
         -------
         (results, extra_dict)
-            results: [(rule_str, group_weight, {param: value}, raw_activation), ...]
+            results: [(rule_str, group_weight, {param: value}, raw_activation,
+                       source_meta), ...]
                      按**组内占比**降序。
                      - ``group_weight``：该规则在它所属**输出参数组**里的占比
                        （同组之和 = 1）⇒ 聚合层裸累加 = 加权平均。
                      - ``raw_activation``：**原始激活度** $a_i$（前件隶属度之积），
                        不含 specificity / effectiveness 乘数 ⇒ 供置信度使用。
+                     - ``source_meta``：来源元信息
+                       （``{'rule_source': str, 'confidence': float | None}``）
+                       —— **只标注、不参与计算**，供事后追溯与按来源度量。
             extra_dict: **恒空**（保留仅为返回值签名兼容）
         
         有效性**只有一个来源**：每条规则自己的档案 `rule.profile.effectiveness`
@@ -1030,6 +1062,7 @@ class NumTskRuleNet:
         activations_out = []
         raw_activations_out = []
         calculate_list = []
+        source_list = []
         sol_len = np.size(sol_matrix, 0)
         for i in range(0, self.rule_nums):
             if group_weights[i] <= 0:
@@ -1053,9 +1086,11 @@ class NumTskRuleNet:
             #    「满把握」。边界态同理。
             raw_activations_out.append(float(rule_activations[i] * m1_beta[i]))
             calculate_list.append(cal_dict)
+            # 来源元信息（只标注）：与上面四个列表**同步**构建
+            source_list.append(_rule_source_meta(self.rule_dict[i]))
 
         res = list(zip(rule_list, activations_out, calculate_list,
-                       raw_activations_out))
+                       raw_activations_out, source_list))
         res = sorted(res, key=lambda x: -float(x[1]))
 
         return res, {}

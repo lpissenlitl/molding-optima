@@ -480,6 +480,62 @@ if _HAS_EFFECTIVENESS:
 else:
     put('effectiveness_gradient', 'SKIP: 内核无 effectiveness 字段')
 
+# ---------------- 6. Q12 口径探针（来源可追溯）----------------
+# 【注意】**来源信息只标注、不参与计算** ⇒ 本探针只查「来源有没有带出来」，
+#   **不查数值**（数值由上面的 activations / *_gradient 探针负责）。
+#
+# 契约探测：`RuleProfile` 有没有 `rule_source` / `confidence` 字段（Q12 新增）。
+# 【注意】旧内核副本没有这两个字段 ⇒ 来源探针必须跳过（否则构造时报 TypeError）。
+_HAS_SOURCE_META = (
+    'rule_source' in inspect.signature(RuleProfile.__init__).parameters
+    and 'confidence' in inspect.signature(RuleProfile.__init__).parameters)
+
+
+def _source_kw(rule_source, confidence):
+    """旧内核的 `RuleProfile` 没有来源字段 ⇒ 不传该参数。"""
+    if not _HAS_SOURCE_META:
+        return {}
+    return {'rule_source': rule_source, 'confidence': confidence}
+
+
+# 两条同组规则：一条挖掘来源（带实测置信度），一条人工来源（**无实测指标**）
+SOURCE_PROBE = [
+    ('IF IP0_high THEN IP0_add_5', 4, 1.0, 1.0, ('rule_miner', 0.87)),
+    ('IF IP0_low THEN IP0_add_5', 4, 1.0, 1.0, ('expert', None)),
+]
+
+
+def _source_probe_block(items):
+    """跑一组带来源标注的探针规则，返回各 context 的来源元信息快照。"""
+    out = {}
+    for cname, ctx in CONTEXTS:
+        try:
+            rules = [
+                NumTskRule(
+                    RuleProfile(rule_description=s, priority=p, specificity=spec,
+                                **_eff_kw(e), **_source_kw(src, conf)),
+                    parse_rule(s))
+                for s, spec, p, e, (src, conf) in items
+            ]
+            net = NumTskRuleNet(rules, list(KEYWORDS))
+            results, extra = net.tsk_inference(ctx['process_parameter'])
+            out[cname] = {
+                'sources': [
+                    (str(r[0]), repr(r[4]) if len(r) > 4 else 'NO_SOURCE')
+                    for r in results
+                ],
+                'extra': repr(extra),
+            }
+        except Exception as e:
+            out[cname] = '%s: %s' % (type(e).__name__, e)
+    return out
+
+
+if _HAS_SOURCE_META:
+    put('source_meta', _source_probe_block(SOURCE_PROBE))
+else:
+    put('source_meta', 'SKIP: 内核无 rule_source / confidence 字段')
+
 with open(OUT, 'w', encoding='utf-8') as f:
     json.dump(snap, f, ensure_ascii=False, sort_keys=True, indent=1)
 
@@ -490,3 +546,4 @@ print('  defuzz_face = %d 项' % snap['defuzz_face_count'])
 print('  infer       = %d 个场景' % len(snap['infer']))
 print('  activations = %d 组' % len(snap['activations']))
 print('  priority_gradient = %d 组' % len(snap['priority_gradient']))
+print('  source_meta       = %d 组' % len(snap['source_meta']))

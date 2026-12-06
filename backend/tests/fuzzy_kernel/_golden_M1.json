@@ -3792,6 +3792,39 @@
    ]
   }
  },
+ "source_meta": {
+  "ctx_high": {
+   "extra": "{}",
+   "sources": [
+    [
+     "IF IP0_high THEN IP0_add_5",
+     "{'rule_source': 'rule_miner', 'confidence': 0.87}"
+    ]
+   ]
+  },
+  "ctx_low": {
+   "extra": "{}",
+   "sources": [
+    [
+     "IF IP0_low THEN IP0_add_5",
+     "{'rule_source': 'expert', 'confidence': None}"
+    ]
+   ]
+  },
+  "ctx_mid": {
+   "extra": "{}",
+   "sources": [
+    [
+     "IF IP0_high THEN IP0_add_5",
+     "{'rule_source': 'rule_miner', 'confidence': 0.87}"
+    ],
+    [
+     "IF IP0_low THEN IP0_add_5",
+     "{'rule_source': 'expert', 'confidence': None}"
+    ]
+   ]
+  }
+ },
  "tri_face": {
   "-10.0000|0.0000|10.0000|-1.100000": "0.89",
   "-10.0000|0.0000|10.0000|-11.000000": "0.0",

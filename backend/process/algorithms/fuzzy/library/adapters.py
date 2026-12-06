@@ -205,6 +205,12 @@ class RuleAdapter:
             specificity=specificity,
             # 溯源标识（字符串，不携带来源对象）
             source_ref=record.source_ref,
+            # 来源类型（expert / rule_miner / llm / portable）与实测置信度
+            #   —— **只标注、不参与计算**（有效性已折算进 effectiveness）。
+            #   实测置信度对非挖掘来源恒为 None（人工规则的 1.0 是默认值，
+            #   不是实测值 ⇒ 在 `_mining_confidence` 里已归一）。
+            rule_source=record.rule_source,
+            confidence=record.confidence,
             # 拆解产物（下游复用，避免重复拆解）
             parsed=parsed,
         )
