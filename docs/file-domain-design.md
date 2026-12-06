@@ -460,7 +460,7 @@ purge_at = max(删除时刻, 创建时刻 + min_retention_days)
 ⇒ **分层，不是二选一**：
 
 ```
-系统级（部署） → settings.py 直接给值   ← STORE_PATH / MAX_FILE_SIZE / CHUNK_RETENTION_HOURS / 兜底默认档
+系统级（部署） → settings 分层给值   ← STORE_PATH / MAX_FILE_SIZE / CHUNK_RETENTION_HOURS / 兜底默认档
 租户级（业务） → DB 表                  ← 配额 / 删除档位 / 保留期 / 批次粒度 / 归档阈值
 ```
 
@@ -564,7 +564,7 @@ filecenter ─────────────────> blob
 
 | 项 | 事实 | 位置 |
 |---|---|---|
-| 存储根 | Linux `/data/molding_optima` / Darwin `~/molding_optima` | `_moldx/settings.py` L129-L134 |
+| 存储根 | Linux `/data/molding_optima` / Darwin `~/molding_optima` | `_moldx/settings/dev.py`（开发）/ `prod.py`（生产，默认 `/data/molding_optima`，可用 `STORE_PATH` 覆盖） |
 | 目录 | `mold_files/` `process_files/` `archives/export_lists/` `mining/samples/` `temp/` | — |
 | 路径拼接 | **散在三处**，各自 `os.makedirs` + 各自校验穿越 | `filecenter/utils.py::build_storage_path`、`reporting/utils.py`、`process/algorithms/mining/provider.py` |
 | 路径形态 | `{usage_type}/[批次键]/{归属}/{md5}.{ext}` —— **usage 在顶层** | `filecenter/utils.py::build_storage_path` L55-142 |
@@ -585,7 +585,7 @@ filecenter ─────────────────> blob
 | 下载 | 生产走 Nginx `X-Accel-Redirect`，字节不经 Django | `file_service.py::_serve_file` L490-L544 |
 | 列表 | `get_file_list_by_business` **无 `distinct()`** ⇒ 同批重复上传 ⇒ 列表重复项 | `file_service.py` L365-L388 |
 | 分片临时目录 | 仅在**合并成功**时清 ⇒ 中断 / 失败的分片**永久残留** | `file_service.py::_finalize_upload` |
-| `CHUNK_RETENTION_HOURS` | 24 —— **死配置**（无消费方） | `_moldx/settings.py` L137 |
+| `CHUNK_RETENTION_HOURS` | 24 —— **死配置**（无消费方） | `_moldx/settings/base.py` |
 | 定时任务 | **全库无 celery / apscheduler** | — |
 | 上限 | `MAX_FILE_SIZE = 1G` 已有；**无单租户总配额、无单业务文件数上限** | 同上 L135-L136 |
 | 归档能力 | **完全不存在** —— 无归档状态字段、无台账、无索引、无归档流程 | — |
@@ -671,7 +671,7 @@ filecenter ─────────────────> blob
 
 **【已纠正】把「策略」默认成放配置文件。**
 - 正确口径：**租户级策略走 DB 表**（运行期可改 / 按租户差异化 / 需留痕）；
-  `settings.py` 只放系统级兜底与部署参数。
+  `settings/` 只放系统级兜底与部署参数。
 
 **【已纠正】把「引用」当成与「归属」并列的第三个维度。**
 - 错在哪：默认「一份资料会被多个业务对象引用」是真实需求。

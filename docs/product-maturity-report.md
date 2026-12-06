@@ -1,7 +1,8 @@
 # molding-optima 产品成熟度评估报告
 
 > **文档性质**：产品成熟度体检报告（评估快照）—— 不是实时口径文档，不承载现行业务规则。
-> **评估基线**：已提交 `main` 分支 `f28e8de`（2026-12-06）。本轮增量：**① 挖掘有效性进推理排序（Q11，已落地并入库）**；**② 远端 CI 移除、闸门降级为本地脚本**（含 `ci_settings.py` 一并删除）。此前标注的「工作区未提交」内容（Excel 导入链路、闸门、RBAC 批次 1/2a/2b）**早已全部入库**，「尚未入库、随时可能丢失」的提示已解除。
+> **评估基线**：已提交 `main` 分支 `8ebbdb4`（2026-12-06）。本轮增量：**① 挖掘有效性进推理排序（Q11，已落地并入库）**；**② 远端 CI 移除、闸门降级为本地脚本**（含 `ci_settings.py` 一并删除）。此前标注的「工作区未提交」内容（Excel 导入链路、闸门、RBAC 批次 1/2a/2b）**早已全部入库**。
+> **⚠ 快照时点的工作区状态**：本报告快照时（2026-12-06），**Q12 来源可追溯 + 效果度量** 与 **P0-2 安全基线** 两批改动共 **41 个文件**仍在工作区、**尚未入库** ⇒ 本报告所述「已落地」指代码已存在于工作区，提交前不可视为已交付。
 > **评估方法**：静态代码/配置/文档核对 + 目录级资产盘点。**未执行压测、未做浏览器实测、未做渗透测试**（局限见 §七）。
 > **结论口径**：本报告只陈述「代码与配置里有什么 / 没有什么」。凡涉及取舍与排期的条目均为**建议**，**未经拍板**，不得据此直接实施。
 > **最近一次回写**：2026-12-04 → 2026-12-06（**三轮**）。第一轮：P0-3 租户隔离三轮加固 + P0-4 清单与机制完备（接线经决策暂缓）。第二轮：P0-1 闸门、P1-5 导入；P1-1 因导入链路落地而**新增审计需求**。第三轮：**P2-4 挖掘有效性进推理（Q11）已落地** + **P0-1 闸门外壳移除（降级为本地脚本）**；其余条目状态未变。
@@ -125,15 +126,24 @@
 - **建议**：① 双端镜像化（后端 Django + gunicorn/uwsgi，前端 nginx 静态托管 + 反代）；② `docker compose up` 一条命令起全栈；③ 若将来改为推 PR / 多人协作，再把现有脚本搬回 GitHub Actions（脚本本身已是与 CI 无关的纯命令，搬迁成本极低）。
 - **验收**：`docker compose up` 在空机器上得到可登录系统。
 
-#### P0-2 生产安全基线缺失
+#### P0-2 生产安全基线缺失 —— ✅ 配置层已落地（2026-12-06），域名白名单等取值待生产信息
 
-> **当前状态（2026-12-06）**：**本条主项未动** —— 下列现象逐项复核后全部成立。关联新增量有二：① `settings.RBAC_ENFORCEMENT_ENABLED`（默认 `False`，属 P0-4 的影子模式开关，不属本条范围）；② 原 `backend/_moldx/ci_settings.py` 有一处明文库凭据（`PASSWORD` 默认值 `123456`）—— **先修**为 `CI_DB_PASSWORD` **缺失即报错**（不再有默认值落库），后随远端 CI 一并删除 ⇒ 该处明文凭据已彻底消失。
+> **当前状态（2026-12-06）**：**配置层已按 `base` / `dev` / `prod` 三层落地**。原单文件 `backend/_moldx/settings.py` 已拆为**包** `backend/_moldx/settings/`（模块路径仍为 `_moldx.settings` ⇒ 20+ 测试脚本与 `manage.py` / `wsgi.py` **零改动**）。
+> - **已实施（结构）**：`base.py`（全环境一致）/ `dev.py`（开发便利，**唯一读 `.env` 的地方**）/ `prod.py`（生产收紧，**必填项缺失即崩**）；运行环境由 `DJANGO_ENV` 决定，非法取值直接报错（不默默跑成开发模式）。
+> - **已实施（外置 7 项）**：`SECRET_KEY`、`DEBUG`、`ALLOWED_HOSTS`、数据库 `HOST/PORT/NAME/USER/PASSWORD`、`STORE_PATH`、`LOG_DIR`、CORS —— 生产全部走环境变量，**无任何明文兜底**。
+> - **已实施（租户密钥独立）**：新增**必填** `TENANT_TOKEN_SECRET`，与 `SECRET_KEY` **不回落、不复用** ⇒ 修掉「租户 token 签名密钥 = Django 主密钥 ⇒ 租户隔离形同虚设」这条链（`backend/utils/tenant_token_crypto.py:21` 的回落逻辑仍在，但生产层已无 `SECRET_KEY` 可回落）。
+> - **已实施（中间件）**：`MIDDLEWARE` 补齐 `SecurityMiddleware` + `CorsMiddleware` + `XFrameOptionsMiddleware`；**刻意不挂** `CommonMiddleware`（`APPEND_SLASH` 会 301 改变现有 API 行为）与 `CsrfViewMiddleware`（自研 Token 认证会被打断）—— 这两个是**行为风险**，不是安全收益。
+> - **已实施（CORS 收敛）**：prod `CORS_ALLOW_ALL_ORIGINS=False` + `CORS_ALLOWED_ORIGINS` 走环境变量（默认空 = 不放行任何来源）；dev 放开但 `CORS_ALLOW_CREDENTIALS=False`（django-cors-headers 明确禁止「全开 + 允许凭证」同时为真）。
+> - **已实施（依赖层）**：pytest 移出生产 lock（`requirements.txt` 只留运行时，`requirements-dev.txt` 给开发/测试）。
+> - **已核实（纠正原描述，**非本轮新缺口**）**：① `AUTH_PASSWORD_VALIDATORS` 是**死配置** —— 本项目自研认证（identity 自建 User 模型 + Token），`django.contrib.auth` **未安装**，该设置根本不会被读取 ⇒ 已从配置中移除（而不是「打开它」）；真正的密码策略在 `extensions/encrypt/pwdutils.py::check_pwd_strength`（长度 6~15，**已在跑**），复杂度不强制（`strict=False`）属业务口径，本轮未动。② 原 `CORS_ALLOW_ALL_ORIGINS` + `CORS_ALLOW_CREDENTIALS` 并非「敞着开」—— `CorsMiddleware` 当时**未挂**，属**未接线**的死配置。
+> - **仍缺（须等生产信息）**：`ALLOWED_HOSTS` / `CORS_ALLOWED_ORIGINS` 的**具体取值**、`SECURE_SSL_REDIRECT` / `SECURE_HSTS_SECONDS` 是否开启、生产 WSGI 服务器与反代配置（仍属 P0-1 / P1-2）。
 
-- **现象**：`backend/_moldx/settings.py` 处于纯开发态 —— `SECRET_KEY` 明文硬编码、`DEBUG = True`、`ALLOWED_HOSTS = ["*"]`、数据库 `root/123456` 明文、`CORS_ALLOW_ALL_ORIGINS = True` + `CORS_ALLOW_CREDENTIALS = True`、`AUTH_PASSWORD_VALIDATORS` 四条规则**全部被注释**、`MIDDLEWARE` 仅一项 `ApiMiddleware`（无 `SecurityMiddleware` / CSRF / 白名单 / 会话）。
-- **证据**：`backend/_moldx/settings.py:23,26,28,42-44,89-101,152-153`（原 `ci_settings.py` 的明文库凭据已随该文件删除而消失；主 `settings.py` 的明文项仍在）。
-- **影响**：token 与 SECRET_KEY 可被预测/爆破；任意来源可带凭据跨域访问；弱口令可直接入库；`DEBUG=True` 泄露完整栈与配置。
-- **建议**：密钥与库凭据移出代码（配置注入或密钥管理）；`DEBUG` 随环境切换；`ALLOWED_HOSTS` 显式白名单；CORS 收敛到实际前端域名；启用密码强度校验；补 `SecurityMiddleware` 与安全响应头。（原 `ci_settings.py` 的明文默认值已随该文件删除而消失；主 `settings.py` 的明文项见上方证据行。）
-- **验收**：生产 profile 下 `DEBUG=False`、仓库内检索不到任何真实凭据、密码策略生效。
+- **已消除的现象**：仓库内不再有 `SECRET_KEY` / 库凭据明文；`DEBUG` 不再恒为 `True`；`ALLOWED_HOSTS` 不再恒为 `["*"]`；CORS 不再全开；`MIDDLEWARE` 已含安全中间件。
+- **证据**：`backend/_moldx/settings/`（`base.py` / `dev.py` / `prod.py` / `_env.py`）、`backend/_moldx/settings/_env.py`（必填校验与 `.env` 解析）、`backend/.env.example`（变量清单）、`backend/tests/pytest/test_settings_split.py`（13 个回归用例，锁住 fail-fast 与按环境取值）。
+- **影响（已解除）**：token 与 SECRET_KEY 不再可从仓库直接读出；`DEBUG=True` 的堆栈/配置泄露不再是默认态；弱口令策略本就在跑（原报告误判为「关闭」）。
+- **建议**：① 拿到生产域名后填 `ALLOWED_HOSTS` / `CORS_ALLOWED_ORIGINS`；② 确认是否走 HTTPS 后开 `SECURE_SSL_REDIRECT` / `SECURE_HSTS_SECONDS`；③ `TENANT_TOKEN_SECRET` 的**轮换**机制（XOR + HMAC 不是真加密，整体重做建议单独立项）；④ 密码复杂度（`strict=True`）会卡住存量用户改密，需单独评估。
+- **验收（已达成）**：生产 profile 下 `DEBUG=False`、仓库内检索不到任何真实凭据、缺任一必填变量时**启动即失败**（pytest 已锁）。
+- **验收（待生产信息）**：生产域名白名单与 CORS 取值落地后，`manage.py check` 在 `DJANGO_ENV=production` 下通过。
 
 #### P0-3 租户隔离存在越权读写路径（IDOR）—— ✅ 已修复（2026-12-04，三轮加固 + 10 组护栏）
 
@@ -178,7 +188,7 @@
 #### P0-4 RBAC 权限体系后端未落地（清单与机制已完备，接线经决策暂缓）
 
 > **当前状态（2026-12-06，已入库）**：RBAC **批次 1 / 2a / 2b 已全部完成**（详见 `docs/rbac-permission-draft.md` §6.2 ~ §6.4）；**批次 3（后端接口级接线）/ 批次 4（前端菜单级接线）经用户 2026-12-05 决策暂缓** —— 理由：「权限管理在本项目实际业务中使用程度低 ⇒ 接线的收益低于其风险（挡住正常业务流程）」。⇒ **本条不再是「待拍板」，而是「已备好，等业务上真需要区分角色时再接」**。
-> - **已完成（批次 1 · 机制）**：`require_permission(*codes)`（多码 OR、空参退化为仅登录校验、含登录校验）；`User.has_permission(code)`（`backend/identity/models/user.py:138`）；`sync_permissions()` **失活清理**（常量已删的旧码自动 `is_active=False`，不物理删）；全局开关 `settings.RBAC_ENFORCEMENT_ENABLED`（`backend/_moldx/settings.py:164`，默认 `False` = 影子模式：只 warning 不拦截）。
+> - **已完成（批次 1 · 机制）**：`require_permission(*codes)`（多码 OR、空参退化为仅登录校验、含登录校验）；`User.has_permission(code)`（`backend/identity/models/user.py:138`）；`sync_permissions()` **失活清理**（常量已删的旧码自动 `is_active=False`，不物理删）；全局开关 `settings.RBAC_ENFORCEMENT_ENABLED`（`backend/_moldx/settings/base.py`，默认 `False` = 影子模式：只 warning 不拦截）。
 > - **已完成（批次 2a · 清残留）**：删 90 条上游模板残留码 + 11 条注释死码；常量重复码（147 条 / 146 唯一）随残留段整段删除而消失 —— 「查看试模工时」因对应模块**从未实现**而**不补回**（补回等于造一个点进去是空的菜单）。
 > - **已完成（批次 2b · 常量重写 + 迁移）**：权限码规范为 `view_/create_/update_/delete_` 前缀 + 菜单码/操作码两层，**最终 99 条（23 菜单码 + 76 操作码）**；24 条改名映射 + 3 条废弃解绑；演示角色重设计（6 → 7 个角色 / 7 个演示账号）；迁移脚本 + 开发库幂等实测；**新增 23 例护栏**。
 > - **暂缓（批次 3 / 4 · 接线）**：后端接口级 `require_permission` 与前端路由级 `meta.permission` **均未接**；当前形态是「**管理可用、执行未强制**」—— 角色授权界面生效、前端**按钮级** `hasPermission` 生效（**8 个页面/组件**：列表页 5 + 表单页 3），但**后端不拦截**，直接调 API 仍可越权。
@@ -189,7 +199,7 @@
   - 业务接口一律只挂 `require_login`，**没有任何一处按权限码校验**（且这是**经决策暂缓**，不是遗漏）；
   - 前端 `hasPermission()` 只在 mold / polymer / injection / auxiliary / filler 五个业务域的 **8 个页面/组件**使用，**工艺管理、规则中心、挖掘审核台等核心模块零使用**；
   - 权限码表（`backend/identity/const.py`）已按本产品业务重新定义（99 条），上游模板语义已清除 —— 该项**已修复**。
-- **证据**：`backend/identity/models/user.py:91-121`（`get_permissions`）、`:138`（`has_permission`）、`backend/identity/decorators.py`（`require_permission`）、`backend/_moldx/settings.py:164`（影子模式开关）、`backend/identity/const.py`（99 条权限码）、`docs/rbac-permission-draft.md`（批次 1/2a/2b 实施记录与接线方案）、`frontend/src/utils/permission.ts:8-26`（`hasPermission`）、`backend/process/views/processes.py`（全量 `require_login`）。
+- **证据**：`backend/identity/models/user.py:91-121`（`get_permissions`）、`:138`（`has_permission`）、`backend/identity/decorators.py`（`require_permission`）、`backend/_moldx/settings/base.py`（影子模式开关）、`backend/identity/const.py`（99 条权限码）、`docs/rbac-permission-draft.md`（批次 1/2a/2b 实施记录与接线方案）、`frontend/src/utils/permission.ts:8-26`（`hasPermission`）、`backend/process/views/processes.py`（全量 `require_login`）。
 - **影响**：「角色权限管理」页面当前是**可配置但执行未强制** —— 前端按钮禁用只是提示层，绕过前端直接调 API 即可越权。**影子模式的价值在于：接线前即可观测「哪些请求会被拦」，但它不能替代拦截本身**（用户已权衡后决定暂缓接线，风险已知）。
 - **建议**：① **D4 / D5 口径拍板**（§六 第 1 条）；② 业务上真需要区分角色时，按 §6.2.6 的五步灰度**先接后端接口级**（收益最大、风险可控）→ 再接前端菜单级；③ 接线时同步在闸门补一条「无权用户 ⇒ 403」的护栏，防止后续重构把装饰器摘掉。
 - **验收**：越权调用被后端拒绝（且 `RBAC_ENFORCEMENT_ENABLED = True`）；权限矩阵护栏测试进闸门。
@@ -206,15 +216,15 @@
 
 #### P1-2 运维与部署配套缺失
 
-- **现象**：无环境分层配置、无数据库备份/恢复方案、无迁移演练流程、无发布与回滚手册、无数据库索引评审记录。（注：settings 当前「直接给值」是**已拍板口径**，本次不主张改成环境变量化 —— 但仍需「开发 / 测试 / 生产」三套可直接替换的 settings profile。）
-- **证据**：`backend/_moldx/settings.py` 单文件承载全部配置；仓库无任何部署脚本。
+- **现象**：~~无环境分层配置~~ → **已分层**（`base` / `dev` / `prod`，敏感项走环境变量注入、缺失即崩）；仍无数据库备份/恢复方案、无迁移演练流程、无发布与回滚手册、无数据库索引评审记录。
+- **证据**：~~`backend/_moldx/settings.py` 单文件承载全部配置~~ → **已拆为 `_moldx/settings/` 包（base / dev / prod）**（2026-12-06）；仓库仍无任何部署脚本。
 - **建议**：① 拆 `settings/` 包（base + dev + prod，敏感项走注入）；② 备份脚本 + 恢复演练；③ 迁移评审流程（每次 schema 变更附回滚脚本）；④ 发布清单（备份 → 迁移 → 部署 → 冒烟 → 回滚）。
 - **验收**：新环境可按文档部署；备份可在空库完整还原。
 
 #### P1-3 可观测性不足
 
 - **现象**：只有 `app.log`（全量）与 `degradation.log`（WARNING 以上降级信号）两个文件日志；**请求日志被注释掉**（中间件里 `incoming_ts/outgoing_ts` 已采集却未输出）；无错误上报、无指标监控、无慢查询观测、无告警通道；`/api/health/` 只返回静态 `{status:"ok"}`，**不探测数据库**。
-- **证据**：`backend/_moldx/settings.py:170 起`（日志配置）、`backend/extensions/middlewares.py:19-21,62-64`（耗时采集但输出被注释）、`backend/identity/views/health.py:16-20`。
+- **证据**：`backend/_moldx/settings/base.py`（日志配置 `build_logging`）、`backend/extensions/middlewares.py:19-21,62-64`（耗时采集但输出被注释）、`backend/identity/views/health.py:16-20`。
 - **影响**：线上出问题只能翻文件日志；降级发生（模糊推理失败转经验兜底）虽已单独留档，但**无人知道**；数据库挂了 health 仍报 ok。
 - **建议**：① 恢复结构化请求日志（method/path/status/耗时/user_id/trace_id）；② 给每次请求分配 `trace_id` 贯穿前后端；③ health 增 readiness（探 DB / 磁盘 / 依赖）；④ 降级日志接入告警；⑤ 关键指标（接口 P95、算法降级率、挖掘失败数）出面板。
 - **验收**：一次用户报障可凭 trace_id 还原完整调用链。
@@ -240,13 +250,20 @@
 - **建议**：① 为**规则库 / 项目 / 辅机**复用现有宽表引擎快速接入；② **工艺档案**导入单独设计（版本 / 血缘 / 轮次关系需先定口径）。
 - **验收**：现有 4 类主数据已满足「一份 Excel 批量导入 + 可下载的错误行清单」；待补实体接入同一框架。
 
-#### P1-6 报表与效果度量薄弱
+#### P1-6 报表与效果度量薄弱（**效果看板已落地**，报告与案例库仍缺）
 
-- **现象**：报表能力仅「列表导出」与「工艺参数导出」；`analytic` 只有一个 `process-statistics` 聚合接口，支撑首页两个图（趋势 + 占比）。缺：调机效果看板（建议采纳率 / 平均收敛轮次 / 缺陷分布 / 返工率）、PDF/Word 工艺报告、案例库检索。
-- **证据**：`backend/analytic/urls.py`（单一路由）、`frontend/src/views/dashboard/`（仅 2 个图表组件）。
-- **影响**：`architecture.md` §1.5 承诺的「质量管理人员关注缺陷率与质量数据」无法落地；**产品价值无法被量化证明**，说服力弱。
-- **建议**：① 效果看板（采纳率 / 收敛轮次 / 缺陷 TOP / 规则命中率）；② 工艺报告导出（PDF）；③ 调机案例库（成功案例可检索、可复用）。
-- **验收**：能回答「这个月系统帮我们省了几轮试模、建议采纳率多少」。
+> **当前状态（2026-12-06，代码已落地；快照时点尚未入库）**：建议中的 **① 效果看板** **已落地**（后端接口 + 前端面板）；**② 工艺报告导出（PDF）** 与 **③ 调机案例库** 仍缺。
+> - **已实施（口径层）**：`backend/analytic/services/effect_metrics.py` —— 效果度量的**唯一真相源**（未变差率 / 实际落地率 / 平均收敛轮次 / 缺陷分布 TOP / 规则来源分布与命中率 / **挖掘规则参与轮次的变差率**）；接口 `GET /api/analytic/effect-metrics/?days=30`。
+> - **已实施（来源层）**：规则来源（`rule_source` + 实测 `confidence`）从 ORM 一路透传到落库 JSON 的 `matched_rules` 项 ⇒ 才有「按来源分组度量」的前提（口径见 `docs/mining.md` §3.5）。
+> - **已实施（前端）**：dashboard「调机效果度量」面板（容器 + 3 个子组件）⇒ 能直接回答「建议有多大用」「挖掘规则参与的轮次是不是更稳」。
+> - **仍缺**：PDF/Word 工艺报告导出；调机案例库（成功案例可检索、可复用）。
+> - **暂不实施**：「返工率」指标 —— 2026-12-06 决策：效果看板已满足当前需要；且返工率**无业务口径**（重复调机轮数不等于返工）⇒ **不做猜测口径**。
+
+- **现象**：报表能力仍仅「列表导出」与「工艺参数导出」；`analytic` 已有 2 个聚合接口（原 `process-statistics` + 新增 `effect-metrics`），dashboard 已有 3 组图表/面板。缺：PDF/Word 工艺报告、案例库检索。
+- **证据**：`backend/analytic/urls.py`（2 条路由）、`backend/analytic/services/effect_metrics.py`、`frontend/src/views/dashboard/components/`（`TrendChart` / `OriginPie` / `EffectMetricsPanel` + 3 个子组件）。
+- **影响**：`architecture.md` §1.5 承诺的「质量管理人员关注缺陷率与质量数据」**已部分落地**（效果与缺陷数据可看）；但**对外的产品价值证明仍缺载体**（无 PDF 报告、无案例沉淀 ⇒ 说服力弱）。
+- **建议**：① 工艺报告导出（PDF，含一轮调机的建议与效果）；② 调机案例库（成功案例可检索、可复用）；③ ~~「返工率」指标~~ → **暂缓**（口径无业务定义，暂不做）。
+- **验收**：能回答「这个月系统帮我们省了几轮试模、建议采纳率多少」⇒ **已达成**（dashboard 效果看板）；**对外可交付的报告**仍待补。
 
 #### P1-7 通知与待办缺失
 
@@ -273,7 +290,7 @@
 | P2-4 | ~~**挖掘指标未进推理**~~ —— ✅ **已修复**（2026-12-06，Q11 方案 C）：`confidence` 已进排序（同 `priority` 内降序）与聚合加权（乘数 `μ × specificity × effectiveness × β`）；`priority` 回归「纯排序键」，一字两用问题消除 | `docs/archive/q11-mining-effectiveness-plan.md`、`docs/mining.md` §3.4、`docs/open-questions.md` Q11 | **剩余**：Apriori 的 `lift` / `support` 仍未映射到有效性度量（Q11 决策 D2 选① —— `lift` 不在 `RuleMethod` 里，用它须先加字段与迁移）；挖掘产物质量度量（置信度分布 / 命中率）尚无指标面板 |
 | P2-5 | **API 契约无机器可读载体**：全仓无 OpenAPI / Swagger；接口契约只散落在 `docs/optimize.md` 等 Markdown | 全仓检索 `swagger`/`openapi`/`rest_framework` 零命中 | 用 `drf-spectacular` 或手写 OpenAPI YAML 导出，避免文档与实现漂移 |
 | P2-6 | **工程卫生（两项已修复）**：`.gitignore` 里 `*/migrations/0*.py` 规则**已移除**（改为「迁移必须入库」的注释说明，并有闸门的 `makemigrations --check` 兜底）；`process/engines/` 空目录占位**已删**（无代码引用）；原 `_dev_refs/` 临时脚本目录已不存在（现存 `backend/process/references/` 是 6 份**正式**方法论 md，不是临时脚本）—— 前两项**已入库** | `.gitignore:36-39`、`backend/process/engines/`（已不存在）、`backend/process/references/`（6 份 md） | 把 `backend/process/references/` 纳入 `docs/README.md` 的文档索引（避免与「参考代码快照」混淆） |
-| P2-7 | **i18n / 时区 / 可访问性**：`USE_I18N=False`、`USE_TZ=False`（业务时间依赖 naive datetime）；前端无错误边界（无 `onErrorCaptured`）、仅 zh-CN 单语 | `backend/_moldx/settings.py:112,116`；`frontend/src/` 无 `onErrorCaptured` | 视客户结构决定是否多语；至少补前端全局错误边界与 `USE_TZ` 迁移评估 |
+| P2-7 | **i18n / 时区 / 可访问性**：`USE_I18N=False`、`USE_TZ=False`（业务时间依赖 naive datetime）；前端无错误边界（无 `onErrorCaptured`）、仅 zh-CN 单语 | `backend/_moldx/settings/base.py`（USE_I18N / USE_TZ）；`frontend/src/` 无 `onErrorCaptured` | 视客户结构决定是否多语；至少补前端全局错误边界与 `USE_TZ` 迁移评估 |
 | P2-8 | **性能与容量无基线**：算法引擎单文件 2577 行、`fuzzy/engine.py` 1593 行、`consistent_params.py` 1267 行；无压测基准、无慢查询索引评审、无缓存 | `backend/process/algorithms/expert/algorithm_engine.py` 等 | 上生产前做一次压测基线（初始化 / 优化 / 列表 / 导出四条主路径），并按结果做索引与缓存优化 |
 
 ---
@@ -304,11 +321,11 @@
 | 2.2 | 可观测性（P1-3）：请求日志 + trace_id + readiness + 降级告警 | 凭 trace_id 还原一次报障 |
 | 2.3 | 导入能力（P1-5）：模板 + 校验 + 错误清单 + 事务入库 | 批量导入主数据（**已完成**：模具 / 材料 / 填充物 / 注塑机；工艺档案 / 规则库待补） |
 | 2.4 | 通知待办（P1-7）+ 调度配置入库（P1-8） | 候选规则自动触达审核人 |
-| 2.5 | 效果看板与报告（P1-6）+ 前端测试网（P1-4） | 能量化系统价值 |
+| 2.5 | 效果看板与报告（P1-6）+ 前端测试网（P1-4） | 能量化系统价值（**效果看板已完成**：dashboard 调机效果度量面板；**PDF 报告待补**） |
 
 ### 阶段三 · 产品深化（建议持续）
 
-- ~~规则挖掘指标进推理排序（P2-4）~~ —— ✅ **已完成**（2026-12-06，Q11 方案 C：`confidence` 进排序与加权）；剩余：挖掘产物质量度量（`lift` / `support` 映射、置信度分布与命中率面板）；
+- ~~规则挖掘指标进推理排序（P2-4）~~ —— ✅ **已完成**（2026-12-06，Q11 方案 C：`confidence` 进排序与加权）；剩余：挖掘产物质量度量（**置信度分布与命中率面板已完成**（Q12 效果看板）；`lift` / `support` 映射未做）；
 - LLM 引擎接真实 RAG，或从引擎池退役（P2-1）；
 - 案例库 / 知识沉淀检索、调机思维链的产品化表达（见 `docs/open-questions.md` §调机思维链 T1/T6/T7）；
 - 多语 / 时区 / 可访问性（P2-7）；
@@ -318,13 +335,15 @@
 ### 下一步重点建议（2026-12-04 定，2026-12-06 重定）
 
 > **2026-12-06 现状更新（结论变更）**：`1.3` 的**清单 / 机制 / 迁移 / 护栏已全部完成**，而**接线是经决策主动暂缓**的（2026-12-05「暂时不用挂 permission」，理由：权限管理在本项目实际业务中使用程度低）⇒ **「把 RBAC 接上」已不再是下一步重点**。阶段一真正可动、且**不依赖业务方信息**的只剩两件：**`1.1` 安全基线的无依赖子集**与 **`1.4` 审计写入**。
+>
+> **2026-12-06 补记**：`1.1` 的**无依赖子集已落地**（配置三层拆分 + 密钥外置 + 中间件补齐 + 依赖分层，详见 P0-2）⇒ 阶段一现在只剩 **`1.4` 审计写入**这一件可动；`1.1` 剩余部分只差**生产取值**与**部署资产**。
 
-**建议下一步集中处理 `1.1` —— P0-2 生产安全基线（先做无依赖子集）。**
+**`1.1` 的无依赖子集已落地（2026-12-06）** —— 详见 P0-2；剩余只差**取值类**（域名白名单 / CORS / HTTPS 开关）与**部署类**（WSGI 服务器 / 反代 / 容器化），均待生产信息。
 
 **为什么是它**：
 
-1. **它是唯一的生产硬门槛**：其余缺口都可以「先内部用着」，而 `DEBUG=True` + 硬编码 `SECRET_KEY` + `ALLOWED_HOSTS=["*"]` + CORS 全开 + 密码策略关闭 —— 客户第一次做安全扫描就会全部命中，**这一条挡住的是「能不能交付」而不是「好不好用」**。
-2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、密码策略启用、`SecurityMiddleware` 补齐 **四项零外部依赖**，现在做不返工。项目里已有现成范式 —— 「独立配置模块 + 只覆盖差异项」这条路**已验证可行**（原 `backend/_moldx/ci_settings.py` 就是这个范式的样例：只覆盖连接参数、其余继承主 settings；它随远端 CI 一并删除，但**模式本身不需重新设计**）⇒ 生产配置外置照此套路做即可。
+1. **它是唯一的生产硬门槛**：其余缺口都可以「先内部用着」，而 `DEBUG=True` + 硬编码 `SECRET_KEY` + `ALLOWED_HOSTS=["*"]` + CORS 全开 —— 客户第一次做安全扫描就会全部命中，**这一条挡住的是「能不能交付」而不是「好不好用」**。（注：**「密码策略关闭」一项经核实为误判** —— 自研认证下真正的策略早已在跑。）**这四项已于 2026-12-06 落地。**
+2. **可以拆出不依赖业务方的子集**：原报告把整条 `1.1` 推到「拿到生产域名后一次性做完」，但**只有域名白名单与 CORS 收敛需要生产域名**；`DEBUG` 分环境、`SECRET_KEY` 外置、`SecurityMiddleware` 补齐 **三项零外部依赖**（**「密码策略启用」一项经核实为误判** —— 本项目自研认证、`django.contrib.auth` 未安装，Django 的 `AUTH_PASSWORD_VALIDATORS` 是死配置；真正的策略 `check_pwd_strength` 早已在跑）。项目里已有现成范式 —— 「独立配置模块 + 只覆盖差异项」这条路**已验证可行**（原 `backend/_moldx/ci_settings.py` 就是这个范式的样例：只覆盖连接参数、其余继承主 settings；它随远端 CI 一并删除，但**模式本身不需重新设计**）⇒ 生产配置外置照此套路做即可。
 3. **它紧邻已落地的东西**：闸门已就位（本地脚本）、导入链路已就位，现在补安全基线能一次把「可交付性」的地基填平；而审计（`1.4`）放在其后，能复用同一批中间件钩子。
 
 **紧接着做 `1.4` —— P1-1 审计写入（且有一个由近期变更新产生的理由）**：Excel 导入是**新增的高危批量写入通道**（一次可写入成百上千条主数据），而 `OperationLog` 仍**零写入点** ⇒ 现状是「谁的账号导了 500 条数据」**不可追溯**。这个缺口不是凭空找的活，而是**导入链路落地后新产生的暴露面**。
@@ -372,7 +391,7 @@
 
 | 主题 | 核对位置 |
 |---|---|
-| 生产安全配置 | `backend/_moldx/settings.py:23,26,28,42-44,89-101,152-153` |
+| 生产安全配置 | `backend/_moldx/settings/prod.py`（密钥 / 白名单 / 库凭据）、`backend/_moldx/settings/base.py`（中间件 / 日志结构）、`backend/_moldx/settings/_env.py`（必填校验）、`backend/.env.example`（变量清单） |
 | 中间件 / 统一响应 / 异常分流 | `backend/extensions/middlewares.py:15-116` |
 | 模型基类（软删 / 租户字段） | `backend/extensions/models.py:250-459` |
 | 认证与鉴权装饰器 | `backend/identity/decorators.py`（`require_login` / `require_superuser` / `require_permission`） |
@@ -399,7 +418,7 @@
 | 测试资产规模 | `backend/tests/pytest/`（64 文件）、`backend/process/algorithms/fuzzy/`（6 文件：内核 3 + 转换层 2 + 文件源 1）、`backend/process/algorithms/expert/tests/`（10 脚本）、`backend/tests/guards/`（7 脚本） |
 | Excel 导入框架（宽表引擎 + 各实体 spec/service） | `backend/masterdata/services/excel/`（`batch_excel_engine.py` + 模具 / 材料 / 填充物 / 注塑机四套 spec & service + `unique_key.py`）、`backend/masterdata/urls.py:14-49` |
 | Excel 导入前端入口 | `frontend/src/components/ExcelImportDialog.vue`、`frontend/src/views/{mold,polymer,filler,injection}/components/*ImportDialog.vue` |
-| RBAC（机制 / 99 条权限码 / 迁移 / 接线方案） | `backend/identity/decorators.py`、`backend/identity/models/user.py:138`、`backend/_moldx/settings.py:164`、`backend/identity/const.py`、`backend/bootstrap/management/commands/migrate_permission_codes.py`、`docs/rbac-permission-draft.md`（§6.2~§6.4 实施记录） |
+| RBAC（机制 / 99 条权限码 / 迁移 / 接线方案） | `backend/identity/decorators.py`、`backend/identity/models/user.py:138`、`backend/_moldx/settings/base.py`、`backend/identity/const.py`、`backend/bootstrap/management/commands/migrate_permission_codes.py`、`docs/rbac-permission-draft.md`（§6.2~§6.4 实施记录） |
 | 路由与菜单 | `frontend/src/router/index.ts:1-366` |
 
 ---

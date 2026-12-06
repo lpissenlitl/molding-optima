@@ -50,10 +50,15 @@ python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
 # 使用 pip-tools 双文件依赖管理：
-#   requirements.in  = 顶层依赖（手工维护）
-#   requirements.txt = lock file（pip-compile 生成）
+#   requirements.in      = 顶层依赖（手工维护）
+#   requirements.txt     = lock file（pip-compile 生成；**生产装这个**）
+#   requirements-dev.in  = 开发额外依赖（引用 requirements.in + pytest）
+#   requirements-dev.txt = 开发 lock file
 pip install pip-tools
-pip-sync requirements.txt   # 同步 venv 到 lock 文件一致
+pip-sync requirements.txt requirements-dev.txt   # 开发/测试环境装全套
+
+# 本地环境变量（可选）：复制模板后按需修改
+cp .env.example .env              # Windows: Copy-Item .env.example .env
 
 # 数据库迁移
 python manage.py migrate
@@ -68,7 +73,14 @@ python manage.py runserver 0.0.0.0:8200
 > **依赖管理**（pip-tools）：
 > - 加新包：编辑 `requirements.in` → `pip-compile requirements.in` → `pip-sync`
 > - 升级包：`pip-compile --upgrade-package <name>` in requirements.in` → `pip-sync`
+> - **开发/测试环境**装 `requirements-dev.txt`（含 pytest）；**生产**只装 `requirements.txt`（不带测试框架）
 > - 生产部署（Linux）：`pip install -r requirements.txt` + `pip install 'uwsgi>=2.0.21'`（uwsgi 不进 lock file，部署层单独处理）
+>
+> **配置分层**（`backend/_moldx/settings/`）：
+> - `base.py` = 所有环境一致的值；`dev.py` = 开发便利（`DEBUG=True`、宽松域名、读 `.env`）；`prod.py` = 生产收紧（密钥必填、**缺失即崩**）
+> - 运行环境由环境变量 `DJANGO_ENV` 决定（缺省 `development`）；**模块路径恒为 `_moldx.settings`**
+> - 生产环境**不读 `.env` 文件** —— 值由 systemd `EnvironmentFile` / `docker --env-file` / 平台 Secret 注入进程环境
+> - 生产必填变量：`SECRET_KEY`、`TENANT_TOKEN_SECRET`、`ALLOWED_HOSTS`、`DB_HOST`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`（清单见 `backend/.env.example`）
 >
 > **镜像源配置**（如需国内镜像加速）：
 > - pip 全局配置位置：`C:\Users\<user>\pip\pip.ini`（Windows）或 `~/.config/pip/pip.conf`（Linux）

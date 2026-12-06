@@ -1,0 +1,8 @@
+# 开发期额外依赖（**生产环境不装**）
+# ⚠ 生产部署只装 requirements.txt；开发 / 测试环境用本文件
+# ⚠ 本文件引用 requirements.in ⇒ 运行时依赖与开发依赖共用同一套版本声明
+-r requirements.in
+
+# 测试框架
+pytest==8.3.4
+pytest-django==4.9.0

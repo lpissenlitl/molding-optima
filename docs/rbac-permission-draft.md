@@ -387,7 +387,7 @@ if (required && !userStore.hasPermission(required)) return next({ path: '/404' }
 |---|---|
 | `backend/identity/decorators.py` | 新增 `require_permission(*permission_codes)`：多码 **OR** 语义；空参数退化为「仅登录校验」；不特判超管/租户管理员（展开逻辑已在 `User.get_permissions()` 里） |
 | `backend/identity/models/user.py` | `sync_permissions()` 增加**失活清理**段：常量里已移除的旧码 ⇒ `is_active=False`，**不物理删**（保留记录可追溯） |
-| `backend/_moldx/settings.py` | 新增 `RBAC_ENFORCEMENT_ENABLED = False`（全局开关） |
+| `backend/_moldx/settings/base.py` | 新增 `RBAC_ENFORCEMENT_ENABLED = False`（全局开关） |
 
 ### 6.2.2 开关语义（这就是「现在不限制权限」的实现方式）
 
